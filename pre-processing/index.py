@@ -546,149 +546,251 @@ def get_val_transforms(config: Optional[PreprocessorConfig] = None) -> A.Compose
 
 
 # ============================================================================
-# Batch Processing Helper (Commented out for now)
+# Batch Processing Helper
 # ============================================================================
 
-# Uncomment the entire block below when you need batch processing functionality
-"""
-def process_folder(input_folder: str,
-                  output_folder: str,
-                  config: Optional[PreprocessorConfig] = None,
-                  apply_augmentation: bool = False,
-                  num_augmentations: int = 3,
-                  save_format: str = 'png') -> Dict[str, Any]:
-    '''Process all images in a folder with preprocessing and optional augmentation.
+def process_dataset_folder(input_root: str,
+                           output_root: str,
+                           config: Optional[PreprocessorConfig] = None,
+                           save_intermediate_steps: bool = True,
+                           apply_augmentation: bool = False,
+                           num_augmentations: int = 3,
+                           save_format: str = 'png') -> Dict[str, Any]:
+    """
+    Process nested dataset folder structure: root/class/patient_id/images.jpg
+    Outputs to: output_root/class/patient_id/prefix-image.jpg
     
     Args:
-        input_folder: Path to folder containing input images
-        output_folder: Path to folder where processed images will be saved
+        input_root: Root folder containing class folders
+        output_root: Root output folder (structure will be recreated)
         config: PreprocessorConfig instance (uses defaults if None)
+        save_intermediate_steps: If True, saves output after each preprocessing step
         apply_augmentation: If True, applies training augmentations
         num_augmentations: Number of augmented versions per image (if apply_augmentation=True)
         save_format: Output format ('png' or 'jpg')
     
     Returns:
         Dictionary with processing statistics
-    '''
+    """
     import os
     from pathlib import Path
     
     if config is None:
         config = PreprocessorConfig()
     
-    # Create output folder if it doesn't exist
-    output_path = Path(output_folder)
+    # Create output root folder
+    output_path = Path(output_root)
     output_path.mkdir(parents=True, exist_ok=True)
     
-    # Get list of image files
-    input_path = Path(input_folder)
-    image_extensions = {'.jpg', '.jpeg', '.png', '.bmp', '.tiff', '.tif'}
-    image_files = [f for f in input_path.iterdir() 
-                   if f.is_file() and f.suffix.lower() in image_extensions]
-    
-    if not image_files:
-        print(f"No images found in {input_folder}")
+    input_path = Path(input_root)
+    if not input_path.exists():
+        print(f"Error: Input folder {input_root} does not exist")
         return {'processed': 0, 'failed': 0, 'total_outputs': 0}
     
-    print(f"Found {len(image_files)} images in {input_folder}")
+    image_extensions = {'.jpg', '.jpeg', '.png', '.bmp', '.tiff', '.tif'}
+    stats = {
+        'processed': 0, 
+        'failed': 0, 
+        'total_outputs': 0,
+        'classes': {},
+        'patients': 0
+    }
+    failed_files = []
     
     # Get augmentation transforms if needed
     if apply_augmentation:
         train_transform = get_train_transforms(config)
     
-    stats = {'processed': 0, 'failed': 0, 'total_outputs': 0}
-    failed_files = []
+    print(f"Processing dataset from: {input_root}")
+    print(f"Output will be saved to: {output_root}")
+    print("=" * 70)
     
-    for img_file in image_files:
-        try:
-            # Read image
-            image = cv2.imread(str(img_file))
-            if image is None:
-                print(f"Failed to read: {img_file.name}")
-                stats['failed'] += 1
-                failed_files.append(img_file.name)
-                continue
+    # Iterate through class folders
+    class_folders = [d for d in input_path.iterdir() if d.is_dir()]
+    
+    if not class_folders:
+        print(f"No class folders found in {input_root}")
+        return stats
+    
+    for class_folder in sorted(class_folders):
+        class_name = class_folder.name
+        print(f"\nProcessing class: {class_name}")
+        stats['classes'][class_name] = {'processed': 0, 'failed': 0}
+        
+        # Create class output folder
+        class_output_path = output_path / class_name
+        class_output_path.mkdir(parents=True, exist_ok=True)
+        
+        # Iterate through patient folders
+        patient_folders = [d for d in class_folder.iterdir() if d.is_dir()]
+        
+        for patient_folder in sorted(patient_folders):
+            patient_id = patient_folder.name
+            print(f"  Processing patient: {patient_id}")
+            stats['patients'] += 1
             
-            # Convert BGR to RGB
-            image = bgr2rgb(image)
+            # Create patient output folder
+            patient_output_path = class_output_path / patient_id
+            patient_output_path.mkdir(parents=True, exist_ok=True)
             
-            # Apply preprocessing
-            image_preprocessed, _, _, meta = preprocess(image, config=config)
+            # Get all images in patient folder
+            image_files = [f for f in patient_folder.iterdir() 
+                          if f.is_file() and f.suffix.lower() in image_extensions]
             
-            # Convert to uint8 for saving (handle both [0,1] and standardized ranges)
-            if config.output_range == 'standardized':
-                # Map standardized values to [0, 255] for visualization
-                # Clip to reasonable range (e.g., -3 to +3 std)
-                image_preprocessed = np.clip(image_preprocessed, -3, 3)
-                image_preprocessed = ((image_preprocessed + 3) / 6 * 255).astype(np.uint8)
-            else:
-                # Already in [0, 1] range
-                image_preprocessed = (np.clip(image_preprocessed, 0, 1) * 255).astype(np.uint8)
-            
-            # Save preprocessed image
-            base_name = img_file.stem
-            ext = f'.{save_format}'
-            
-            preprocessed_name = f"preprocessed_{base_name}{ext}"
-            preprocessed_path = output_path / preprocessed_name
-            
-            # Convert RGB to BGR for cv2.imwrite
-            cv2.imwrite(str(preprocessed_path), rgb2bgr(image_preprocessed))
-            stats['total_outputs'] += 1
-            
-            # Apply augmentations if requested
-            if apply_augmentation:
-                for aug_idx in range(num_augmentations):
-                    # Apply augmentation
-                    augmented = train_transform(image=image_preprocessed)
-                    augmented_image = augmented['image']
+            for img_file in image_files:
+                try:
+                    # Read image
+                    image = cv2.imread(str(img_file))
+                    if image is None:
+                        print(f"    Failed to read: {img_file.name}")
+                        stats['failed'] += 1
+                        stats['classes'][class_name]['failed'] += 1
+                        failed_files.append(f"{class_name}/{patient_id}/{img_file.name}")
+                        continue
                     
-                    # Convert from normalized float to uint8
-                    # Augmentation normalize uses mean=0.5, std=0.5
-                    # So values are in range [-1, 1]
-                    augmented_image = np.clip(augmented_image, -1, 1)
-                    augmented_image = ((augmented_image + 1) / 2 * 255).astype(np.uint8)
+                    # Convert BGR to RGB
+                    image = bgr2rgb(image)
+                    base_name = img_file.stem
+                    ext = f'.{save_format}'
                     
-                    # Transpose from (C, H, W) to (H, W, C) if needed
-                    if augmented_image.shape[0] == 3 or augmented_image.shape[0] == 1:
-                        augmented_image = np.transpose(augmented_image, (1, 2, 0))
-                    
-                    # Save augmented image
-                    aug_name = f"augmented_{aug_idx+1}_{base_name}{ext}"
-                    aug_path = output_path / aug_name
-                    
-                    if augmented_image.shape[2] == 3:
-                        cv2.imwrite(str(aug_path), rgb2bgr(augmented_image))
+                    # Process step by step and save intermediate results
+                    if save_intermediate_steps:
+                        # Step 1: Black Border Removal
+                        image_step, _, border_meta = remove_black_borders(image, None, config)
+                        step_name = f"1_border_removed-{base_name}{ext}"
+                        cv2.imwrite(str(patient_output_path / step_name), rgb2bgr(image_step))
+                        stats['total_outputs'] += 1
+                        
+                        # Step 2: Resize
+                        image_step, _ = resize_image_and_mask(image_step, None, config.target_size)
+                        step_name = f"2_resized-{base_name}{ext}"
+                        cv2.imwrite(str(patient_output_path / step_name), rgb2bgr(image_step))
+                        stats['total_outputs'] += 1
+                        
+                        # Convert to float32
+                        image_step = image_step.astype(np.float32) / 255.0
+                        
+                        # Step 3: Color Normalization
+                        if config.color_norm_method == 'reinhard':
+                            image_step = reinhard_color_normalization((image_step * 255).astype(np.uint8))
+                        step_name = f"3_color_norm-{base_name}{ext}"
+                        img_save = (np.clip(image_step, 0, 1) * 255).astype(np.uint8)
+                        cv2.imwrite(str(patient_output_path / step_name), rgb2bgr(img_save))
+                        stats['total_outputs'] += 1
+                        
+                        # Step 4: CLAHE
+                        image_step = apply_illumination_correction(image_step, config)
+                        image_step = np.clip(image_step, 0, 1)
+                        step_name = f"4_clahe-{base_name}{ext}"
+                        img_save = (image_step * 255).astype(np.uint8)
+                        cv2.imwrite(str(patient_output_path / step_name), rgb2bgr(img_save))
+                        stats['total_outputs'] += 1
+                        
+                        # Step 5: Specular Highlight Handling
+                        glare_mask = detect_specular_highlights(image_step, config)
+                        image_step, ignore_mask = handle_specular_highlights(image_step, glare_mask, config)
+                        step_name = f"5_specular-{base_name}{ext}"
+                        img_save = (np.clip(image_step, 0, 1) * 255).astype(np.uint8)
+                        cv2.imwrite(str(patient_output_path / step_name), rgb2bgr(img_save))
+                        stats['total_outputs'] += 1
+                        
+                        # Save specular mask
+                        if np.sum(glare_mask) > 0:
+                            mask_name = f"5_specular_mask-{base_name}{ext}"
+                            cv2.imwrite(str(patient_output_path / mask_name), glare_mask * 255)
+                            stats['total_outputs'] += 1
+                        
+                        # Step 6: Noise Filtering
+                        image_step = apply_noise_filters(image_step, config)
+                        step_name = f"6_noise_filtered-{base_name}{ext}"
+                        img_save = (np.clip(image_step, 0, 1) * 255).astype(np.uint8)
+                        cv2.imwrite(str(patient_output_path / step_name), rgb2bgr(img_save))
+                        stats['total_outputs'] += 1
+                        
+                        # Step 7: Final Output
+                        image_step = np.clip(image_step, 0, 1).astype(np.float32)
+                        if config.output_range == 'standardized':
+                            image_step = standardize_color(image_step)
+                            img_save = np.clip(image_step, -3, 3)
+                            img_save = ((img_save + 3) / 6 * 255).astype(np.uint8)
+                        else:
+                            img_save = (image_step * 255).astype(np.uint8)
+                        
+                        step_name = f"7_final-{base_name}{ext}"
+                        cv2.imwrite(str(patient_output_path / step_name), rgb2bgr(img_save))
+                        stats['total_outputs'] += 1
+                        
+                        image_preprocessed = img_save
                     else:
-                        cv2.imwrite(str(aug_path), augmented_image)
+                        # Just run complete preprocessing
+                        image_preprocessed, _, _, meta = preprocess(image, config=config)
+                        
+                        # Convert to uint8 for saving
+                        if config.output_range == 'standardized':
+                            image_preprocessed = np.clip(image_preprocessed, -3, 3)
+                            image_preprocessed = ((image_preprocessed + 3) / 6 * 255).astype(np.uint8)
+                        else:
+                            image_preprocessed = (np.clip(image_preprocessed, 0, 1) * 255).astype(np.uint8)
+                        
+                        # Save final preprocessed image
+                        final_name = f"preprocessed-{base_name}{ext}"
+                        cv2.imwrite(str(patient_output_path / final_name), rgb2bgr(image_preprocessed))
+                        stats['total_outputs'] += 1
                     
-                    stats['total_outputs'] += 1
-            
-            stats['processed'] += 1
-            print(f"Processed: {img_file.name}")
-            
-        except Exception as e:
-            print(f"Error processing {img_file.name}: {str(e)}")
-            stats['failed'] += 1
-            failed_files.append(img_file.name)
+                    # Apply augmentations if requested
+                    if apply_augmentation:
+                        for aug_idx in range(num_augmentations):
+                            augmented = train_transform(image=image_preprocessed)
+                            augmented_image = augmented['image']
+                            
+                            # Convert from normalized float to uint8
+                            augmented_image = np.clip(augmented_image, -1, 1)
+                            augmented_image = ((augmented_image + 1) / 2 * 255).astype(np.uint8)
+                            
+                            # Transpose if needed
+                            if augmented_image.shape[0] == 3:
+                                augmented_image = np.transpose(augmented_image, (1, 2, 0))
+                            
+                            # Save augmented image
+                            aug_name = f"aug_{aug_idx+1}-{base_name}{ext}"
+                            cv2.imwrite(str(patient_output_path / aug_name), rgb2bgr(augmented_image))
+                            stats['total_outputs'] += 1
+                    
+                    stats['processed'] += 1
+                    stats['classes'][class_name]['processed'] += 1
+                    print(f"    ✓ Processed: {img_file.name}")
+                    
+                except Exception as e:
+                    print(f"    ✗ Error processing {img_file.name}: {str(e)}")
+                    stats['failed'] += 1
+                    stats['classes'][class_name]['failed'] += 1
+                    failed_files.append(f"{class_name}/{patient_id}/{img_file.name}")
     
     # Print summary
     print("\n" + "=" * 70)
     print("Processing Summary")
     print("=" * 70)
-    print(f"Total images found: {len(image_files)}")
-    print(f"Successfully processed: {stats['processed']}")
-    print(f"Failed: {stats['failed']}")
-    print(f"Total output images: {stats['total_outputs']}")
-    print(f"Output folder: {output_folder}")
+    print(f"Total classes: {len(stats['classes'])}")
+    print(f"Total patients: {stats['patients']}")
+    print(f"Total images processed: {stats['processed']}")
+    print(f"Total images failed: {stats['failed']}")
+    print(f"Total output files: {stats['total_outputs']}")
+    print(f"\nOutput saved to: {output_root}")
+    
+    print("\nPer-class statistics:")
+    for class_name, class_stats in stats['classes'].items():
+        print(f"  {class_name}: {class_stats['processed']} processed, {class_stats['failed']} failed")
     
     if failed_files:
-        print(f"\nFailed files: {', '.join(failed_files)}")
+        print(f"\nFailed files ({len(failed_files)}):")
+        for f in failed_files[:10]:  # Show first 10
+            print(f"  - {f}")
+        if len(failed_files) > 10:
+            print(f"  ... and {len(failed_files) - 10} more")
     
     print("=" * 70)
     
     return stats
-"""
 
 
 # ============================================================================
@@ -915,3 +1017,165 @@ if __name__ == "__main__":
     print("\n" + "=" * 70)
     print("Test completed successfully!")
     print("=" * 70)
+    
+    # ============================================================================
+    # Batch Processing Example (for your dataset structure)
+    # ============================================================================
+    
+    print("\n\n" + "=" * 70)
+    print("BATCH PROCESSING EXAMPLE")
+    print("=" * 70)
+    print("\nTo process your complete dataset with structure:")
+    print("  Root/")
+    print("    ├── Tumor/")
+    print("    │   ├── P0001/")
+    print("    │   │   ├── image1.jpg")
+    print("    │   │   └── image2.jpg")
+    print("    │   └── P0002/")
+    print("    └── BaterBetha/")
+    print("        └── P0001/")
+    print("\nUse the following code:")
+    print("-" * 70)
+    print("""
+# Configuration
+config = PreprocessorConfig(
+    target_size=(256, 256),
+    color_norm_method='standardize',  # or 'reinhard'
+    specular_mode='inpaint',
+    apply_median_filter=True,
+    output_range='0-1',  # or 'standardized'
+    clahe_clip_limit=2.0,
+    num_augmentations=3
+)
+
+# Process entire dataset
+stats = process_dataset_folder(
+    input_root='Root',  # Your extracted Root folder
+    output_root='Root_Processed',
+    config=config,
+    save_intermediate_steps=True,  # Saves all 7 steps + final
+    apply_augmentation=True,  # Creates augmented versions
+    num_augmentations=3,  # 3 augmented versions per image
+    save_format='png'  # or 'jpg'
+)
+
+print(f"\\nProcessing complete!")
+print(f"Processed: {stats['processed']} images")
+print(f"Failed: {stats['failed']} images")
+print(f"Total outputs: {stats['total_outputs']} files")
+""")
+    print("-" * 70)
+    print("\nExpected output structure:")
+    print("  Root_Processed/")
+    print("    ├── Tumor/")
+    print("    │   ├── P0001/")
+    print("    │   │   ├── 1_border_removed-image1.png")
+    print("    │   │   ├── 2_resized-image1.png")
+    print("    │   │   ├── 3_color_norm-image1.png")
+    print("    │   │   ├── 4_clahe-image1.png")
+    print("    │   │   ├── 5_specular-image1.png")
+    print("    │   │   ├── 6_noise_filtered-image1.png")
+    print("    │   │   ├── 7_final-image1.png")
+    print("    │   │   ├── aug_1-image1.png")
+    print("    │   │   ├── aug_2-image1.png")
+    print("    │   │   └── aug_3-image1.png")
+    print("    │   └── P0002/")
+    print("    └── BaterBetha/")
+    
+    print("\n" + "=" * 70)
+    print("Ready to use! Uncomment the batch processing code below to run.")
+    print("=" * 70)
+    
+    # ============================================================================
+    # ACTUAL BATCH PROCESSING - Uncomment to run on your dataset
+    # ============================================================================
+    """
+    # ========== FOR GOOGLE COLAB ==========
+    # Uncomment the code below when ready to process your dataset in Google Colab
+    
+    # 1. Extract the Root.zip file
+    import zipfile
+    zip_path = '/content/Root.zip'  # Colab: zip file location
+    extract_to = '/content/'         # Colab: extract to /content/
+
+    with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+        zip_ref.extractall(extract_to)
+
+    print("Extracted Root.zip successfully!")
+
+    # 2. Configure preprocessing
+    config = PreprocessorConfig(
+        target_size=(256, 256),           # Resize images to 256x256
+        color_norm_method='standardize',   # or 'reinhard'
+        specular_mode='inpaint',          # Remove glare by inpainting
+        apply_median_filter=True,         # Remove salt-pepper noise
+        output_range='0-1'                # Output in [0, 1] range
+    )
+
+    # 3. Process the entire dataset
+    stats = process_dataset_folder(
+        input_root='/content/Root',       # Colab: extracted Root folder
+        output_root='/content/Root_Processed',  # Colab: output folder
+        config=config,
+        save_intermediate_steps=True,     # Save each preprocessing step
+        apply_augmentation=True,          # Generate augmented versions
+        num_augmentations=10,             # Change this number! (e.g., 5, 10, 20, etc.)
+        save_format='png'                 # or 'jpg'
+    )
+
+    print(f"\n{'='*70}")
+    print("PROCESSING COMPLETE!")
+    print(f"{'='*70}")
+    print(f"Total images processed: {stats['processed']}")
+    print(f"Total images failed: {stats['failed']}")
+    print(f"Total output files created: {stats['total_outputs']}")
+    print(f"Output saved to: /content/Root_Processed")
+
+    # 4. Download the processed folder (optional - uncomment if needed)
+    # from google.colab import files
+    # import shutil
+    # shutil.make_archive('/content/Root_Processed', 'zip', '/content/Root_Processed')
+    # files.download('/content/Root_Processed.zip')
+    """
+    
+    """
+    # ========== FOR LOCAL (macOS/Windows/Linux) ==========
+    # Uncomment the code below when running locally
+    
+    # 1. Extract the Root.zip file (if needed)
+    import zipfile
+    zip_path = '/Users/ahanaftanvir/Desktop/Endoscopic-Throat-Cyst-Detection/Root.zip'  # YOUR zip file path
+    extract_to = '/Users/ahanaftanvir/Desktop/Endoscopic-Throat-Cyst-Detection/'        # Extract location
+
+    with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+        zip_ref.extractall(extract_to)
+
+    print("Extracted Root.zip successfully!")
+
+    # 2. Configure preprocessing
+    config = PreprocessorConfig(
+        target_size=(256, 256),
+        color_norm_method='standardize',
+        specular_mode='inpaint',
+        apply_median_filter=True,
+        output_range='0-1'
+    )
+
+    # 3. Process the entire dataset
+    stats = process_dataset_folder(
+        input_root='/Users/ahanaftanvir/Desktop/Endoscopic-Throat-Cyst-Detection/Root',  # YOUR extracted Root folder
+        output_root='/Users/ahanaftanvir/Desktop/Endoscopic-Throat-Cyst-Detection/Root_Processed',  # YOUR output folder
+        config=config,
+        save_intermediate_steps=True,
+        apply_augmentation=True,
+        num_augmentations=10,
+        save_format='png'
+    )
+
+    print(f"\n{'='*70}")
+    print("PROCESSING COMPLETE!")
+    print(f"{'='*70}")
+    print(f"Total images processed: {stats['processed']}")
+    print(f"Total images failed: {stats['failed']}")
+    print(f"Total output files created: {stats['total_outputs']}")
+    """
