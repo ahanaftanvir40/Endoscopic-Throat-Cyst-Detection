@@ -24,47 +24,70 @@ class MultiTaskThroatDataset(Dataset):
     """
     Multi-task dataset for throat cyst detection.
     - Images: from unannotated_Processed (8 classes)
-    - Masks: from annotated_Processed (7 classes, no normal)
+    - Masks: from segmented folder (8 classes - all have masks now)
     - Classification: 8 classes
-    - Segmentation: Binary mask (has disease or not)
+    - Segmentation: Binary mask (disease region)
     """
     
-    def __init__(self, unannotated_root, annotated_root, transform=None, mask_transform=None):
+    def __init__(self, image_root, mask_root, transform=None, mask_transform=None):
         """
         Args:
-            unannotated_root: Path to unannotated_Processed (images for all 8 classes)
-            annotated_root: Path to annotated_Processed (masks for 7 classes, no normal)
+            image_root: Path to unannotated_Processed (original images for all 8 classes)
+            mask_root: Path to segmented folder (masks for all 8 classes)
             transform: Transform for images
             mask_transform: Transform for masks
         """
-        self.unannotated_root = Path(unannotated_root)
-        self.annotated_root = Path(annotated_root)
+        self.image_root = Path(image_root)
+        self.mask_root = Path(mask_root)
         self.transform = transform
         self.mask_transform = mask_transform
         
-        # 8 classes for classification
-        self.classes = sorted([d.name for d in self.unannotated_root.iterdir() if d.is_dir()])
+        # 8 classes for classification and segmentation
+        self.classes = sorted([d.name for d in self.image_root.iterdir() if d.is_dir()])
         self.class_to_idx = {cls_name: idx for idx, cls_name in enumerate(self.classes)}
+        
+        print("Building mask index for fast lookup...")
+        # Build a mask index: extract core identifiers from mask filenames
+        self.mask_index = {}
+        for class_name in self.classes:
+            mask_class_dir = self.mask_root / class_name
+            if not mask_class_dir.exists():
+                continue
+            
+            for mask_path in mask_class_dir.glob('*.*'):
+                # Extract core identifier (e.g., "0010_bmp" from "0010_bmp.rf.xxx.jpg")
+                core_id = self._extract_core_id(mask_path.name)
+                if core_id:
+                    key = (class_name, core_id)
+                    self.mask_index[key] = mask_path
+        
+        print(f"Indexed {len(self.mask_index)} masks")
         
         # Collect samples
         self.samples = []
+        missing_masks = 0
+        matched_masks = 0
+        
         for class_name in self.classes:
-            class_dir = self.unannotated_root / class_name
+            img_class_dir = self.image_root / class_name
             
-            for img_path in class_dir.glob('*.png'):
+            for img_path in img_class_dir.glob('*.*'):  # Support both .png and .jpg
                 img_name = img_path.name
                 
-                # For normal class, no mask exists
-                if class_name == 'normal':
-                    mask_path = None
+                # Extract core ID from image filename
+                core_id = self._extract_core_id(img_name)
+                
+                # Look up mask using core ID
+                mask_path = None
+                if core_id:
+                    key = (class_name, core_id)
+                    if key in self.mask_index:
+                        mask_path = self.mask_index[key]
+                        matched_masks += 1
+                    else:
+                        missing_masks += 1
                 else:
-                    # Look for corresponding mask in annotated_Processed
-                    mask_path = self.annotated_root / class_name / img_name
-                    if not mask_path.exists():
-                        # Try alternative naming conventions
-                        mask_path = self.annotated_root / class_name / img_name.replace('.png', '_mask.png')
-                        if not mask_path.exists():
-                            mask_path = None
+                    missing_masks += 1
                 
                 self.samples.append({
                     'image_path': str(img_path),
@@ -73,12 +96,47 @@ class MultiTaskThroatDataset(Dataset):
                     'class_name': class_name
                 })
         
-        print(f"Loaded {len(self.samples)} samples from {len(self.classes)} classes")
+        print(f"\nLoaded {len(self.samples)} samples from {len(self.classes)} classes")
         print(f"Classes: {self.classes}")
+        print(f"Samples with masks: {matched_masks}/{len(self.samples)}")
         
-        # Count samples with masks
-        with_masks = sum(1 for s in self.samples if s['mask_path'] is not None)
-        print(f"Samples with masks: {with_masks}/{len(self.samples)}")
+        if missing_masks > 0:
+            print(f"⚠️  Warning: {missing_masks} images have no corresponding masks")
+            print("\nShowing first 3 examples of each:") # Show examples for debugging
+            for class_name in self.classes[:2]:  # Show first 2 classes
+                img_dir = self.image_root / class_name
+                mask_dir = self.mask_root / class_name
+                
+                img_files = list(img_dir.glob('*.*'))[:3]
+                mask_files = list(mask_dir.glob('*.*'))[:3] if mask_dir.exists() else []
+                
+                print(f"\n  {class_name}:")
+                print(f"    Images: {[f.name for f in img_files]}")
+                print(f"    Masks:  {[f.name for f in mask_files]}")
+    
+    def _extract_core_id(self, filename):
+        """
+        Extract core identifier from filename.
+        Examples:
+        - '1_border_removed-0010_bmp.rf.4737f5861df9baaff16e77b4f71afaa0.png' -> '0010_bmp'
+        - '0010_bmp.rf.2249feaa5fcb232fa5321d6a49856501.jpg' -> '0010_bmp'
+        - '001_bmp.aff737b3ba527670a4ad7eb7a27cdfadc.jpg' -> '001_bmp'
+        """
+        # Remove common prefixes
+        name = filename
+        if '-' in name:
+            name = name.split('-', 1)[1]  # Remove prefix before first dash
+        
+        # Extract the part before .rf. or before first hash-like string
+        if '.rf.' in name:
+            name = name.split('.rf.')[0]
+        elif '.' in name:
+            # Look for pattern: digits_word.hash -> extract digits_word
+            parts = name.split('.')
+            if len(parts) > 0:
+                name = parts[0]
+        
+        return name.strip()
     
     def __len__(self):
         return len(self.samples)
@@ -91,10 +149,10 @@ class MultiTaskThroatDataset(Dataset):
         
         # Load or create mask
         if sample['mask_path'] and os.path.exists(sample['mask_path']):
-            # Load actual mask
+            # Load actual mask from segmented folder
             mask = Image.open(sample['mask_path']).convert('L')
         else:
-            # Create empty mask for normal class
+            # Create empty mask if not found (fallback)
             mask = Image.new('L', image.size, 0)
         
         # Apply transforms
@@ -107,7 +165,7 @@ class MultiTaskThroatDataset(Dataset):
             # Default mask transform
             mask = transforms.Resize((224, 224))(mask)
             mask = transforms.ToTensor()(mask)
-            # Binarize mask
+            # Binarize mask (threshold at 0.5)
             mask = (mask > 0.5).float()
         
         return image, mask, sample['class_idx']
@@ -122,6 +180,7 @@ class MultiTaskTeacher(nn.Module):
     def __init__(self, encoder, encoder_channels, num_classes=8):
         super().__init__()
         self.encoder = encoder
+        self.encoder_channels = encoder_channels
         
         # Classification head
         self.cls_pool = nn.AdaptiveAvgPool2d(1)
@@ -141,6 +200,21 @@ class MultiTaskTeacher(nn.Module):
     def forward(self, x):
         # Extract features
         features = self.encoder(x)
+        
+        # Ensure features are in (B, C, H, W) format
+        # Some models (like Swin) may output (B, H, W, C)
+        final_features = []
+        for feat in features:
+            if len(feat.shape) == 4:
+                # Check if it's (B, H, W, C) format
+                if feat.shape[1] > feat.shape[3]:  # Likely (B, C, H, W) - correct format
+                    final_features.append(feat)
+                else:  # Likely (B, H, W, C) - need to permute
+                    final_features.append(feat.permute(0, 3, 1, 2).contiguous())
+            else:
+                final_features.append(feat)
+        
+        features = final_features
         
         # Classification
         pooled = self.cls_pool(features[-1]).flatten(1)
@@ -513,17 +587,17 @@ def validate_multitask(student, dataloader, device, epoch=0, phase='Val'):
 
 def main():
     config = {
-        'unannotated_root': '/content/unannotated_Processed',
-        'annotated_root': '/content/annotated_Processed',
+        'image_root': '/content/unannotated_Processed',  # Original images (8 classes)
+        'mask_root': '/content/segmented',               # Segmentation masks (8 classes)
         'save_dir': '/content/KD_Train/checkpoints_multitask',
         'num_classes': 8,
-        'batch_size': 8,  # Lower for multi-task
-        'num_epochs': 50,
+        'batch_size': 8,  # Lower for multi-task (reduce to 4 if OOM)
+        'num_epochs': 10,
         'learning_rate': 1e-3,
-        'alpha_feat': 1.0,
-        'alpha_attn': 1.0,
-        'beta_cls': 1.0,
-        'beta_seg': 1.0,
+        'alpha_feat': 1.0,   # Feature distillation weight
+        'alpha_attn': 1.0,   # Attention distillation weight
+        'beta_cls': 1.0,     # Classification loss weight
+        'beta_seg': 1.0,     # Segmentation loss weight
         'device': 'cuda' if torch.cuda.is_available() else 'cpu',
         'num_workers': 2,
         'train_ratio': 0.6,
@@ -533,10 +607,12 @@ def main():
     
     print("=" * 80)
     print("Multi-Task Knowledge Distillation: Classification + Segmentation")
+    print("3 Teachers (EfficientNetB4, Swin-T, ConvNeXt) → 1 Student (EfficientNetB0)")
     print("=" * 80)
     print(f"Device: {config['device']}")
-    print(f"Unannotated root: {config['unannotated_root']}")
-    print(f"Annotated root: {config['annotated_root']}")
+    print(f"Image root: {config['image_root']}")
+    print(f"Mask root: {config['mask_root']}")
+    print(f"Num classes: {config['num_classes']}")
     print("=" * 80)
     
     os.makedirs(config['save_dir'], exist_ok=True)
@@ -559,8 +635,8 @@ def main():
     # Dataset
     print("\nLoading multi-task dataset...")
     full_dataset = MultiTaskThroatDataset(
-        config['unannotated_root'],
-        config['annotated_root'],
+        config['image_root'],
+        config['mask_root'],
         transform=None
     )
     
@@ -595,18 +671,27 @@ def main():
     device = config['device']
     print(f"\nInitializing multi-task models on {device}...")
     
+    # Initialize 3 teacher models (will be frozen during student training)
     teachers = {
         'effb4': EfficientNetB4_MultiTask(config['num_classes']).to(device),
         'swin': SwinT_MultiTask(config['num_classes']).to(device),
         'convnext': ConvNeXtB_MultiTask(config['num_classes']).to(device)
     }
-    print("  ✓ Loaded 3 multi-task teachers")
     
+    # Freeze all teacher parameters (teachers provide knowledge, don't update)
+    for name, teacher in teachers.items():
+        for param in teacher.parameters():
+            param.requires_grad = False
+        teacher.eval()  # Set to eval mode
+    print("  ✓ Loaded 3 multi-task teachers (FROZEN)")
+    
+    # Initialize student model (will be trained)
     student = EfficientNetB0_MultiTaskStudent(config['num_classes']).to(device)
-    print("  ✓ Loaded multi-task student")
+    print("  ✓ Loaded multi-task student (TRAINABLE)")
     
+    # Initialize feature projectors (trainable, align teacher→student features)
     projectors = MultiTaskProjectors().to(device)
-    print("  ✓ Initialized projectors")
+    print("  ✓ Initialized feature projectors (TRAINABLE)")
     
     # Optimizer
     optimizer = torch.optim.AdamW(
@@ -617,9 +702,16 @@ def main():
     
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=config['num_epochs'])
     
+    # Save test indices for later use
+    test_indices_path = os.path.join(config['save_dir'], 'test_indices.json')
+    with open(test_indices_path, 'w') as f:
+        json.dump(test_dataset.indices, f)
+    print(f"Saved test indices to: {test_indices_path}")
+    
     # Training
     print("\n" + "=" * 80)
-    print("Starting Multi-Task Training")
+    print("Starting Multi-Task Knowledge Distillation Training")
+    print("Teachers: FROZEN | Student + Projectors: TRAINABLE")
     print("=" * 80)
     
     best_metric = 0.0
@@ -629,37 +721,100 @@ def main():
         print(f"\nEpoch {epoch}/{config['num_epochs']}")
         print("-" * 80)
         
+        # Train student with knowledge from 3 frozen teachers
         train_metrics = train_multitask(
             student, teachers, projectors, train_loader, optimizer, device,
             config['alpha_feat'], config['alpha_attn'],
             config['beta_cls'], config['beta_seg'], epoch
         )
         
+        # Validate student
         val_metrics = validate_multitask(student, val_loader, device, epoch, 'Val')
         
         scheduler.step()
         
+        # Print summary
         print(f"\nEpoch {epoch} Summary:")
         print(f"  Train - Cls Acc: {train_metrics['cls_accuracy']:.2f}%, Seg Dice: {train_metrics['seg_dice']:.3f}")
+        print(f"    ├─ Cls Loss: {train_metrics['cls_loss']:.4f}")
+        print(f"    ├─ Seg Loss: {train_metrics['seg_loss']:.4f}")
+        print(f"    ├─ Feature KD: {train_metrics['feat_kd']:.4f}")
+        print(f"    └─ Attention KD: {train_metrics['attn_kd']:.4f}")
         print(f"  Val   - Cls Acc: {val_metrics['cls_accuracy']:.2f}%, Seg Dice: {val_metrics['seg_dice']:.3f}")
+        print(f"  LR: {optimizer.param_groups[0]['lr']:.6f}")
         
         history['train'].append(train_metrics)
         history['val'].append(val_metrics)
         
-        # Save best (based on combined metric)
+        # Save best model (based on combined metric)
         combined_metric = val_metrics['cls_accuracy'] + 100 * val_metrics['seg_dice']
         if combined_metric > best_metric:
             best_metric = combined_metric
+            best_epoch = epoch
             torch.save({
                 'epoch': epoch,
                 'student_state_dict': student.state_dict(),
                 'projectors_state_dict': projectors.state_dict(),
+                'optimizer_state_dict': optimizer.state_dict(),
+                'val_cls_acc': val_metrics['cls_accuracy'],
+                'val_seg_dice': val_metrics['seg_dice'],
                 'config': config
             }, os.path.join(config['save_dir'], 'best_multitask_student.pth'))
-            print(f"  ✓ Saved best model (Combined: {combined_metric:.2f})")
+            print(f"  ✓ Saved best model (Combined Metric: {combined_metric:.2f})")
+        
+        # Save periodic checkpoints
+        if epoch % 10 == 0:
+            torch.save({
+                'epoch': epoch,
+                'student_state_dict': student.state_dict(),
+                'projectors_state_dict': projectors.state_dict(),
+                'optimizer_state_dict': optimizer.state_dict(),
+                'config': config
+            }, os.path.join(config['save_dir'], f'checkpoint_epoch_{epoch}.pth'))
+            print(f"  ✓ Saved checkpoint at epoch {epoch}")
+    
+    # Save training history
+    history_path = os.path.join(config['save_dir'], 'training_history.json')
+    with open(history_path, 'w') as f:
+        json.dump(history, f, indent=2)
+    print(f"\nSaved training history to: {history_path}")
+    
+    # Test set evaluation
+    print("\n" + "=" * 80)
+    print("Final Evaluation on Reserved Test Set")
+    print("=" * 80)
+    
+    # Create test loader
+    test_dataset.dataset.transform = transforms.Compose([
+        transforms.Resize((224, 224)),
+        transforms.ToTensor(),
+        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+    ])
+    test_dataset.dataset.mask_transform = mask_transform
+    test_loader = DataLoader(test_dataset, batch_size=config['batch_size'],
+                            shuffle=False, num_workers=config['num_workers'], pin_memory=True)
+    
+    # Load best model
+    best_checkpoint = torch.load(os.path.join(config['save_dir'], 'best_multitask_student.pth'))
+    student.load_state_dict(best_checkpoint['student_state_dict'])
+    
+    # Evaluate on test set
+    test_metrics = validate_multitask(student, test_loader, device, epoch=0, phase='Test')
+    
+    print(f"\nTest Results:")
+    print(f"  Classification Accuracy: {test_metrics['cls_accuracy']:.2f}%")
+    print(f"  Segmentation Dice Score: {test_metrics['seg_dice']:.3f}")
+    print(f"  Classification Loss: {test_metrics['cls_loss']:.4f}")
+    print(f"  Segmentation Loss: {test_metrics['seg_loss']:.4f}")
     
     print("\n" + "=" * 80)
-    print("Training Complete!")
+    print("Multi-Task Knowledge Distillation Training Complete!")
+    print("=" * 80)
+    print(f"Best Epoch: {best_epoch}")
+    print(f"Best Val Combined Metric: {best_metric:.2f}")
+    print(f"Test Classification Accuracy: {test_metrics['cls_accuracy']:.2f}%")
+    print(f"Test Segmentation Dice: {test_metrics['seg_dice']:.3f}")
+    print(f"Models saved to: {config['save_dir']}")
     print("=" * 80)
 
 
