@@ -1,0 +1,29 @@
+{
+  "best_epoch": 5,
+  "test_metrics": {
+    "cls_loss": 0.17755830352542146,
+    "seg_loss": 0.7123849696515243,
+    "cls_accuracy": 95.23460410557185,
+    "seg_dice": 0.3900395161751859
+  },
+  "config": {
+    "image_root": "data/unannotated_processed",
+    "mask_root": "data/segmented",
+    "encoder_checkpoint": "KD_Train/checkpoints_multitask/best_multitask_student.pth",
+    "num_classes": 8,
+    "freeze_encoder": true,
+    "batch_size": 8,
+    "num_epochs": 5,
+    "learning_rate": 0.0001,
+    "alpha_cls": 1.0,
+    "alpha_seg": 2.0,
+    "alpha_uncert": 0.5,
+    "alpha_xai": 0.5,
+    "device": "cuda",
+    "num_workers": 2,
+    "save_dir": "full_pipeline_checkpoints",
+    "train_ratio": 0.6,
+    "val_ratio": 0.2,
+    "test_ratio": 0.2
+  }
+}

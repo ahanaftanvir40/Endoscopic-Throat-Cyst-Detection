@@ -117,26 +117,42 @@ class MultiTaskThroatDataset(Dataset):
     def _extract_core_id(self, filename):
         """
         Extract core identifier from filename.
+        Enhanced version to handle multiple augmentation patterns.
+        
         Examples:
+        - 'aug_1-0010_bmp.rf.4737f5861df9baaff16e77b4f71afaa0.png' -> '0010_bmp'
         - '1_border_removed-0010_bmp.rf.4737f5861df9baaff16e77b4f71afaa0.png' -> '0010_bmp'
         - '0010_bmp.rf.2249feaa5fcb232fa5321d6a49856501.jpg' -> '0010_bmp'
-        - '001_bmp.aff737b3ba527670a4ad7eb7a27cdfadc.jpg' -> '001_bmp'
+        - '001_bmp.rf.af737b3ba527670a4ad7eb7a27cdfadc.jpg' -> '001_bmp'
+        - 'f29_01_normal_bmp.rf.9af782492543d39405120e71b3c3be1f.jpg' -> 'f29_01_normal_bmp'
         """
-        # Remove common prefixes
-        name = filename
-        if '-' in name:
-            name = name.split('-', 1)[1]  # Remove prefix before first dash
+        import re
         
-        # Extract the part before .rf. or before first hash-like string
+        name = filename
+        
+        # Step 1: Remove augmentation prefixes (aug_N-, N_border_removed-, etc.)
+        if '-' in name:
+            # Find the last dash that appears before _bmp or .rf
+            parts = name.split('-')
+            # The actual filename is after the last prefix
+            name = parts[-1]
+        
+        # Step 2: Extract the part before .rf. or first file extension
         if '.rf.' in name:
+            # Split by .rf. and take the first part
             name = name.split('.rf.')[0]
         elif '.' in name:
-            # Look for pattern: digits_word.hash -> extract digits_word
+            # For patterns like "001_bmp.hash.jpg", extract until first dot
             parts = name.split('.')
-            if len(parts) > 0:
-                name = parts[0]
+            name = parts[0]
         
-        return name.strip()
+        # Step 3: Clean up and normalize
+        name = name.strip()
+        
+        # Optional: Normalize variations (e.g., "001" vs "0001")
+        # Keep as-is to match exact patterns
+        
+        return name
     
     def __len__(self):
         return len(self.samples)
@@ -587,12 +603,12 @@ def validate_multitask(student, dataloader, device, epoch=0, phase='Val'):
 
 def main():
     config = {
-        'image_root': '/content/unannotated_Processed',  # Original images (8 classes)
-        'mask_root': '/content/segmented',               # Segmentation masks (8 classes)
-        'save_dir': '/content/KD_Train/checkpoints_multitask',
+        'image_root': 'data/unannotated_processed',  # Original images (8 classes)
+        'mask_root': 'data/segmented',               # Segmentation masks (8 classes)
+        'save_dir': 'KD_Train/checkpoints_multitask',
         'num_classes': 8,
-        'batch_size': 8,  # Lower for multi-task (reduce to 4 if OOM)
-        'num_epochs': 10,
+        'batch_size': 4,  # Lower for multi-task (reduce to 2 if OOM)
+        'num_epochs': 5,
         'learning_rate': 1e-3,
         'alpha_feat': 1.0,   # Feature distillation weight
         'alpha_attn': 1.0,   # Attention distillation weight
