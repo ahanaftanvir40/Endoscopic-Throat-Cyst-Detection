@@ -131,7 +131,7 @@ class ResourceProfiler:
     def compute_fps(
         self,
         model: nn.Module,
-        dataloader: torch.utils.data.Dataloader
+        dataloader: torch.utils.data.DataLoader
     ) -> Dict[str, float]:
         """
         Compute frames per second (FPS).
