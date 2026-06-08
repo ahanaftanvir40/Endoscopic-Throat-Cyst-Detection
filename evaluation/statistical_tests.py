@@ -124,11 +124,31 @@ class CrossValidationAnalyzer:
             if isinstance(outputs, dict):
                 if 'classification' in outputs or 'logits' in outputs:
                     logits = outputs.get('classification', outputs.get('logits'))
-                    preds = logits.argmax(dim=1).cpu().numpy()
+
+                    if not isinstance(logits, torch.Tensor):
+                        logits = torch.tensor(logits)
+
+                    # Handle binary logits/probabilities (shape: N or N x 1)
+                    if logits.dim() == 1 or (logits.dim() == 2 and logits.size(1) == 1):
+                        probs = logits.squeeze()
+                        preds = (probs > 0.5).long().cpu().numpy()
+                    elif logits.dim() >= 2:
+                        preds = logits.argmax(dim=1).cpu().numpy()
+                    else:
+                        raise ValueError(f"Unsupported logits shape: {tuple(logits.shape)}")
                 else:
-                    preds = torch.zeros(len(y_val)).long().cpu().numpy()
+                    raise ValueError(
+                        "Model output does not contain classification logits — cannot perform cross-validation."
+                    )
             else:
-                preds = outputs.argmax(dim=1).cpu().numpy()
+                if isinstance(outputs, torch.Tensor):
+                    if outputs.dim() == 1 or (outputs.dim() == 2 and outputs.size(1) == 1):
+                        probs = outputs.squeeze()
+                        preds = (probs > 0.5).long().cpu().numpy()
+                    else:
+                        preds = outputs.argmax(dim=1).cpu().numpy()
+                else:
+                    raise ValueError("Model returned unexpected output type for cross-validation.")
 
         # Compute metrics
         accuracy = np.mean(preds == y_val)
@@ -428,10 +448,10 @@ class StatisticalValidator:
     4. Comprehensive statistical summary
     """
 
-    def __init__(self):
-        self.cv_analyzer = CrossValidationAnalyzer()
+    def __init__(self, n_folds: int = 5, n_bootstrap: int = 1000):
+        self.cv_analyzer = CrossValidationAnalyzer(n_folds=n_folds)
         self.significance_tester = StatisticalSignificanceTester()
-        self.bootstrap_analyzer = BootstrapAnalyzer()
+        self.bootstrap_analyzer = BootstrapAnalyzer(n_bootstrap=n_bootstrap)
         self.results = {}
 
     def validate_single_model(
@@ -439,7 +459,8 @@ class StatisticalValidator:
         model: torch.nn.Module,
         X: np.ndarray,
         y: np.ndarray,
-        device: torch.device
+        device: torch.device,
+        model_name: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Perform complete statistical validation on a single model.
@@ -498,6 +519,9 @@ class StatisticalValidator:
             acc = bootstrap_results['accuracy']
             print(f"  Accuracy: {acc['mean']:.4f} ± {acc['std']:.4f}")
             print(f"  95% CI: [{acc['ci_95_lower']:.4f}, {acc['ci_95_upper']:.4f}]")
+
+        if model_name:
+            self.results[model_name] = results
 
         return results
 
@@ -559,17 +583,28 @@ class StatisticalValidator:
 
         return results
 
-    def save_results(self, results: Dict[str, Any], output_dir: str = 'evaluation/results'):
+    def save_results(
+        self,
+        results: Optional[Dict[str, Any]] = None,
+        output_dir: str = 'evaluation/results',
+    ):
         """
         Save statistical validation results.
 
         Args:
-            results: Results dictionary
-            output_dir: Output directory
+            results: Results dictionary (defaults to self.results)
+            output_dir: Output directory, or path ending in .json
         """
-        os.makedirs(output_dir, exist_ok=True)
+        if results is None:
+            results = self.results
 
-        filepath = Path(output_dir) / 'statistical_tests.json'
+        output_path = Path(output_dir)
+        if output_path.suffix == '.json':
+            filepath = output_path
+            filepath.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            output_path.mkdir(parents=True, exist_ok=True)
+            filepath = output_path / 'statistical_tests.json'
 
         # Convert numpy types to Python types for JSON serialization
         def convert_types(obj):

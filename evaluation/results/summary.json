@@ -1,0 +1,144 @@
+{
+  "Proposed (Full Pipeline)": {
+    "resources": {
+      "parameters": "4,101,234",
+      "model_size_mb": "15.81",
+      "inference_time_ms": "19.52",
+      "fps": "45.28",
+      "gpu_memory_mb": "52.58"
+    },
+    "performance": {
+      "classification": {
+        "accuracy": "0.9254",
+        "f1": "0.9157"
+      },
+      "segmentation": {
+        "dice": "0.4286",
+        "iou": "0.2727"
+      }
+    },
+    "efficiency": {
+      "score": "0.5560"
+    }
+  },
+  "Ablation: Encoder Only": {
+    "resources": {
+      "parameters": "4,017,796",
+      "model_size_mb": "15.49",
+      "inference_time_ms": "16.62",
+      "fps": "67.82",
+      "gpu_memory_mb": "53.16"
+    },
+    "performance": {
+      "classification": {
+        "accuracy": "0.0806",
+        "f1": "0.0530"
+      }
+    },
+    "efficiency": {
+      "score": "0.0354"
+    }
+  },
+  "Ablation: Simple Decoder": {
+    "resources": {
+      "parameters": "4,721,669",
+      "model_size_mb": "18.17",
+      "inference_time_ms": "13.16",
+      "fps": "71.24",
+      "gpu_memory_mb": "42.11"
+    },
+    "performance": {
+      "classification": {
+        "accuracy": "0.4476",
+        "f1": "0.3376"
+      },
+      "segmentation": {
+        "dice": "0.0000",
+        "iou": "0.0000"
+      }
+    },
+    "efficiency": {
+      "score": "0.1760"
+    }
+  },
+  "Ablation: No Multi-Task": {
+    "resources": {
+      "parameters": "4,101,234",
+      "model_size_mb": "15.81",
+      "inference_time_ms": "19.27",
+      "fps": "46.15",
+      "gpu_memory_mb": "53.30"
+    },
+    "performance": {
+      "segmentation": {
+        "dice": "0.0000",
+        "iou": "0.0000"
+      }
+    },
+    "efficiency": {
+      "score": "0.0000"
+    }
+  },
+  "Ablation: No Knowledge Distil": {
+    "resources": {
+      "parameters": "4,101,234",
+      "model_size_mb": "15.81",
+      "inference_time_ms": "18.07",
+      "fps": "45.29",
+      "gpu_memory_mb": "52.66"
+    },
+    "performance": {
+      "classification": {
+        "accuracy": "0.5282",
+        "f1": "0.3652"
+      },
+      "segmentation": {
+        "dice": "0.0000",
+        "iou": "0.0000"
+      }
+    },
+    "efficiency": {
+      "score": "0.2307"
+    }
+  },
+  "MobileViT-XXS": {
+    "resources": {
+      "parameters": "4,655,601",
+      "model_size_mb": "17.82",
+      "inference_time_ms": "13.67",
+      "fps": "61.22",
+      "gpu_memory_mb": "69.67"
+    },
+    "performance": {
+      "classification": {
+        "accuracy": "0.0968",
+        "f1": "0.0171"
+      }
+    },
+    "efficiency": {
+      "score": "0.0277"
+    }
+  },
+  "UNetR++": {
+    "resources": {
+      "parameters": "10,698,313",
+      "model_size_mb": "40.85",
+      "inference_time_ms": "46.09",
+      "fps": "22.11",
+      "gpu_memory_mb": "439.46"
+    },
+    "performance": {
+      "classification": {
+        "accuracy": "0.6835",
+        "f1": "0.6243"
+      },
+      "segmentation": {
+        "dice": "0.2598",
+        "iou": "0.1493"
+      }
+    },
+    "efficiency": {
+      "score": "0.1445"
+    }
+  }
+}

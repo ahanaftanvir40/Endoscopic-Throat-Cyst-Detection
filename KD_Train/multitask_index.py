@@ -20,6 +20,9 @@ import cv2
 # Multi-Task Dataset (Classification + Segmentation)
 # ============================================================================
 
+IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.bmp', '.tiff', '.tif'}
+
+
 class MultiTaskThroatDataset(Dataset):
     """
     Multi-task dataset for throat cyst detection.
@@ -54,7 +57,9 @@ class MultiTaskThroatDataset(Dataset):
             if not mask_class_dir.exists():
                 continue
             
-            for mask_path in mask_class_dir.glob('*.*'):
+            for mask_path in mask_class_dir.iterdir():
+                if not mask_path.is_file() or mask_path.suffix.lower() not in IMAGE_EXTENSIONS:
+                    continue
                 # Extract core identifier (e.g., "0010_bmp" from "0010_bmp.rf.xxx.jpg")
                 core_id = self._extract_core_id(mask_path.name)
                 if core_id:
@@ -71,7 +76,9 @@ class MultiTaskThroatDataset(Dataset):
         for class_name in self.classes:
             img_class_dir = self.image_root / class_name
             
-            for img_path in img_class_dir.glob('*.*'):  # Support both .png and .jpg
+            for img_path in img_class_dir.iterdir():
+                if not img_path.is_file() or img_path.suffix.lower() not in IMAGE_EXTENSIONS:
+                    continue
                 img_name = img_path.name
                 
                 # Extract core ID from image filename
@@ -603,8 +610,8 @@ def validate_multitask(student, dataloader, device, epoch=0, phase='Val'):
 
 def main():
     config = {
-        'image_root': 'data/unannotated_processed',  # Original images (8 classes)
-        'mask_root': 'data/segmented',               # Segmentation masks (8 classes)
+        'image_root': 'unannotated',  # Original images (8 classes)
+        'mask_root': 'segmented',     # Segmentation masks (8 classes)
         'save_dir': 'KD_Train/checkpoints_multitask',
         'num_classes': 8,
         'batch_size': 4,  # Lower for multi-task (reduce to 2 if OOM)

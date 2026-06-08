@@ -1043,8 +1043,8 @@ if __name__ == "__main__":
     )
 
     # Set paths for local Windows execution
-    input_folder = r'c:\Users\wh1ter0se\Desktop\Endoscopic-Throat-Cyst-Detection\data\unannotated'
-    output_folder = r'c:\Users\wh1ter0se\Desktop\Endoscopic-Throat-Cyst-Detection\data\unannotated_processed'
+    input_folder = 'unannotated'
+    output_folder = 'data/unannotated_processed'
     
     # Process the entire dataset
     stats = process_dataset_folder(

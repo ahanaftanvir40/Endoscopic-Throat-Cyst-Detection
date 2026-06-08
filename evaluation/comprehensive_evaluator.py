@@ -36,6 +36,21 @@ class ResourceProfiler:
     def __init__(self):
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
+    def _get_model_device(self, model: nn.Module) -> torch.device:
+        """Return the device of the model's parameters or buffers, fallback to CPU.
+
+        Some adapter models may have zero parameters (adapter interfaces); in
+        that case we should not raise StopIteration — default to CPU so the
+        profiling functions can still run (they will exercise forward() on CPU).
+        """
+        try:
+            return next(model.parameters()).device
+        except StopIteration:
+            try:
+                return next(model.buffers()).device
+            except StopIteration:
+                return torch.device('cpu')
+
     def count_parameters(self, model: nn.Module) -> Dict[str, int]:
         """Count total and trainable parameters."""
         total = sum(p.numel() for p in model.parameters())
@@ -79,7 +94,7 @@ class ResourceProfiler:
             Dictionary with timing statistics in milliseconds
         """
         model.eval()
-        device = next(model.parameters()).device
+        device = self._get_model_device(model)
 
         times = []
 
@@ -223,7 +238,7 @@ class ResourceProfiler:
             Dictionary with CPU utilization statistics
         """
         model.eval()
-        device = next(model.parameters()).device
+        device = self._get_model_device(model)
 
         cpu_percents = []
         start_time = time.time()
@@ -277,7 +292,7 @@ class ResourceProfiler:
         """
         print(f"\nProfiling resources for: {model_name}")
 
-        device = next(model.parameters()).device
+        device = self._get_model_device(model)
 
         # 1. Parameter count
         params = self.count_parameters(model)
@@ -480,7 +495,7 @@ class PerformanceMetrics:
 
         Args:
             model: PyTorch model
-            dataloader: Data loader with (images, labels, masks)
+            dataloader: Data loader with (images, masks, labels)
             device: Device to run on
 
         Returns:
@@ -496,7 +511,7 @@ class PerformanceMetrics:
         with torch.no_grad():
             for batch in dataloader:
                 if len(batch) == 3:
-                    images, labels, masks = batch
+                    images, masks, labels = batch
                 elif len(batch) == 2:
                     images, labels = batch
                     masks = None
@@ -799,7 +814,7 @@ if __name__ == "__main__":
     labels = torch.randint(0, 8, (10,))
     masks = torch.randint(0, 2, (10, 1, 256, 256)).float()
 
-    dataset = list(zip(images, labels, masks))
+    dataset = list(zip(images, masks, labels))
     dataloader = DataLoader(dataset, batch_size=2)
 
     # Evaluate

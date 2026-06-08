@@ -1,0 +1,8 @@
+model,efficiency_score,performance_score,resource_cost,params_score,memory_score,time_score
+Proposed (Full Pipeline),0.5560,0.7735,1.3911,0.2438,19.0191,51.2390
+Ablation: No Knowledge Distil,0.2307,0.3208,1.3907,0.2438,18.9881,55.3385
+Ablation: Simple Decoder,0.1760,0.2803,1.5923,0.2118,23.7477,75.9930
+UNetR++,0.1445,0.5386,3.7280,0.0935,2.2755,21.6954
+Ablation: Encoder Only,0.0354,0.0482,1.3625,0.2489,18.8119,60.1538
+MobileViT-XXS,0.0277,0.0438,1.5796,0.2148,14.3530,73.1298
+Ablation: No Multi-Task,0.0000,0.0000,1.3913,0.2438,18.7601,51.9026

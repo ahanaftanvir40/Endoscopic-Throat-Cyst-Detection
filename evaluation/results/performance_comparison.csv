@@ -1,0 +1,8 @@
+model,accuracy,precision,recall,f1,auc,dice,iou
+Proposed (Full Pipeline),0.9254,0.9107,0.9254,0.9157,0.9918,0.4286,0.2727
+UNetR++,0.6835,0.5999,0.6835,0.6243,0.8800,0.2598,0.1493
+Ablation: No Knowledge Distil,0.5282,0.2790,0.5282,0.3652,0.5411,0.0000,0.0000
+Ablation: Simple Decoder,0.4476,0.2711,0.4476,0.3376,0.4962,0.0000,0.0000
+MobileViT-XXS,0.0968,0.0094,0.0968,0.0171,0.5324,N/A,N/A
+Ablation: Encoder Only,0.0806,0.0795,0.0806,0.0530,0.4745,N/A,N/A
+Ablation: No Multi-Task,N/A,N/A,N/A,N/A,N/A,0.0000,0.0000

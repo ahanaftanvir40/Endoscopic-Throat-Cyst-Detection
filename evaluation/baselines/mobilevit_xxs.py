@@ -29,7 +29,7 @@ class MobileViTXXS(nn.Module):
 
         # MobileViT-XXS backbone
         self.backbone = timm.create_model(
-            'mobilevitv2_1_0',  # Use MobileViT v2 for better efficiency
+            'mobilevitv2_100',  # Use MobileViT v2 for better efficiency
             pretrained=pretrained,
             num_classes=0,  # Remove default classifier
             global_pool='avg'  # Global average pooling
@@ -93,7 +93,7 @@ class MobileViTXXSWithSegmentation(nn.Module):
 
         # Encoder
         self.encoder = timm.create_model(
-            'mobilevitv2_1_0',
+            'mobilevitv2_100',
             pretrained=pretrained,
             num_classes=0,
             global_pool='',  # Keep spatial features for segmentation

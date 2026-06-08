@@ -38,8 +38,8 @@ sys.path.insert(0, str(PROJECT_ROOT / "KD_Train"))
 # ---------------------------------------------------------------------------
 # Constants matching the proposed model's training config
 # ---------------------------------------------------------------------------
-IMAGE_ROOT  = PROJECT_ROOT / "data" / "unannotated_processed"
-MASK_ROOT   = PROJECT_ROOT / "data" / "segmented"
+IMAGE_ROOT  = PROJECT_ROOT / "unannotated"
+MASK_ROOT   = PROJECT_ROOT / "segmented"
 SAVE_DIR    = PROJECT_ROOT / "evaluation" / "baselines" / "checkpoints"
 NUM_CLASSES = 8
 IMAGE_SIZE  = 224

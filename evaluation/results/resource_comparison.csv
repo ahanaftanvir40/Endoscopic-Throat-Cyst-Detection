@@ -1,0 +1,8 @@
+model,parameters,params_millions,model_size_mb,gpu_memory_mb,inference_time_ms,fps,real_time
+Ablation: Encoder Only,4,017,796,4.017796,15.49,53.16,16.62,67.82,✓
+Proposed (Full Pipeline),4,101,234,4.101234,15.81,52.58,19.52,45.28,✓
+Ablation: No Multi-Task,4,101,234,4.101234,15.81,53.30,19.27,46.15,✓
+Ablation: No Knowledge Distil,4,101,234,4.101234,15.81,52.66,18.07,45.29,✓
+MobileViT-XXS,4,655,601,4.655601,17.82,69.67,13.67,61.22,✓
+Ablation: Simple Decoder,4,721,669,4.721669,18.17,42.11,13.16,71.24,✓
+UNetR++,10,698,313,10.698313,40.85,439.46,46.09,22.11,✓

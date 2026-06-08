@@ -7,7 +7,7 @@ thesis-ready outputs: tables, figures, statistical tests, LaTeX.
 
 Usage
 -----
-    # Full evaluation (requires data/ directory):
+    # Full evaluation (requires unannotated/ and segmented/ directories):
     python evaluation/run_evaluation.py
 
     # Dry-run: load models, check shapes, skip data I/O:
@@ -29,6 +29,14 @@ Output
 
 import os
 import sys
+
+# Ensure UTF-8 output encoding for console prints on Windows
+if sys.platform == 'win32':
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+        sys.stderr.reconfigure(encoding='utf-8')
+    except AttributeError:
+        pass
 import json
 import argparse
 import warnings
@@ -54,8 +62,8 @@ sys.path.insert(0, str(PROJECT_ROOT / "Decoder"))
 # ---------------------------------------------------------------------------
 KD_CHECKPOINT = PROJECT_ROOT / "KD_Train" / "checkpoints_multitask" / "best_multitask_student.pth"
 FULL_CHECKPOINT = PROJECT_ROOT / "full_pipeline_checkpoints" / "best_full_model.pth"
-IMAGE_ROOT = PROJECT_ROOT / "data" / "unannotated_processed"
-MASK_ROOT = PROJECT_ROOT / "data" / "segmented"
+IMAGE_ROOT = PROJECT_ROOT / "unannotated"
+MASK_ROOT = PROJECT_ROOT / "segmented"
 RESULTS_DIR = PROJECT_ROOT / "evaluation" / "results"
 FIGURES_DIR = PROJECT_ROOT / "evaluation" / "thesis_figures"
 
@@ -162,7 +170,7 @@ def build_test_dataloader(dry_run: bool = False) -> DataLoader:
         images = torch.randn(32, 3, IMAGE_SIZE, IMAGE_SIZE)
         labels = torch.randint(0, NUM_CLASSES, (32,))
         masks = torch.zeros(32, 1, IMAGE_SIZE, IMAGE_SIZE)
-        dataset = list(zip(images, labels, masks))
+        dataset = list(zip(images, masks, labels))
         return DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=False)
 
     if not IMAGE_ROOT.exists():
@@ -299,13 +307,13 @@ def load_mobilevit(dry_run: bool = False) -> Optional[nn.Module]:
 
 
 def load_mednext_mamba(dry_run: bool = False) -> Optional[nn.Module]:
-    """Load MedNeXt-S + Mamba baseline (classification + segmentation).
+    """Load UNetR++ baseline (classification + segmentation).
 
     Loads trained weights from evaluation/baselines/checkpoints/best_mednext_mamba.pth
     if available (produced by train_mednext_mamba.py), otherwise uses random
     initialisation as a structural baseline.
     """
-    print("\n  Loading MedNeXt-S + Mamba...")
+    print("\n  Loading UNetR++...")
     try:
         from evaluation.baselines.mednext_mamba import create_mednext_mamba_baseline
         model = create_mednext_mamba_baseline(num_classes=NUM_CLASSES)
@@ -325,11 +333,52 @@ def load_mednext_mamba(dry_run: bool = False) -> Optional[nn.Module]:
         print(f"    OK  ({sum(p.numel() for p in model.parameters()):,} params)")
         return wrapped
     except Exception as e:
-        print(f"    WARNING: Could not load MedNeXt-S + Mamba — {e}")
+        print(f"    WARNING: Could not load UNetR++ — {e}")
         return None
 
 
-def build_model_registry(dry_run: bool = False) -> Dict[str, nn.Module]:
+def load_medsam2_nnunet(dry_run: bool = False, include: bool = False) -> Optional[nn.Module]:
+    """Load MedSAM2 + nnU-Net adapter (adapter interface only).
+
+    This will attempt to construct the combined adapter. By default the
+    adapters return dummy outputs unless real checkpoints are provided.
+    For safety, the loader only includes the model when running in
+    `dry_run` mode (to exercise code paths) or when at least one
+    checkpoint file is present under the baselines/checkpoints folder.
+    """
+    print("\n  Loading MedSAM2 + nnU-Net...")
+    try:
+        from evaluation.baselines.medsam2_nnunet import create_sota_baseline
+
+        med_ckpt = PROJECT_ROOT / "evaluation" / "baselines" / "checkpoints" / "medsam2_finetuned" / "best.pth"
+        nnunet_ckpt = PROJECT_ROOT / "evaluation" / "baselines" / "checkpoints" / "nnunet_finetuned" / "best.pth"
+
+        params = {}
+        if med_ckpt.exists() and not dry_run:
+            params["medsam2_checkpoint"] = str(med_ckpt)
+        if nnunet_ckpt.exists() and not dry_run:
+            params["nnunet_checkpoint"] = str(nnunet_ckpt)
+
+        if not params and not include:
+            print("    No external checkpoints found — skipping MedSAM2+nnU-Net (use --include-medsam2 to force)")
+            return None
+
+        model = create_sota_baseline(
+            model_type="combined",
+            num_classes=NUM_CLASSES,
+            device="cpu",
+            **params,
+        )
+
+        wrapped = _StandardWrapper(model)
+        print("    OK  (adapter interface — may return dummy outputs without real checkpoints)")
+        return wrapped
+    except Exception as e:
+        print(f"    WARNING: Could not load MedSAM2+nnU-Net — {e}")
+        return None
+
+
+def build_model_registry(dry_run: bool = False, include_medsam2: bool = False) -> Dict[str, nn.Module]:
     """
     Collect all models to evaluate.
 
@@ -361,9 +410,16 @@ def build_model_registry(dry_run: bool = False) -> Dict[str, nn.Module]:
 
     m = load_mednext_mamba(dry_run)
     if m is not None:
-        registry["MedNeXt-S + Mamba"] = m
-
-    print(f"\n  MedSAM2 + nnU-Net: SKIPPED (external weights required)")
+        registry["UNetR++"] = m
+    # Attempt to include MedSAM2 + nnU-Net when running dry-run or when
+    # at least one external checkpoint is available. The adapters are
+    # interfaces and will return dummy outputs unless real checkpoints
+    # are provided and the external frameworks are installed.
+    m = load_medsam2_nnunet(dry_run, include=include_medsam2)
+    if m is not None:
+        registry["MedSAM2 + nnU-Net"] = m
+    else:
+        print(f"\n  MedSAM2 + nnU-Net: SKIPPED (external weights required)")
     print(f"\nTotal models loaded: {len(registry)}")
     return registry
 
@@ -444,51 +500,47 @@ def run_visualizations():
         print("  No results file found — skipping visualizations.")
         return
 
-    with open(results_file) as f:
+    with open(results_file, encoding='utf-8') as f:
         all_results = json.load(f)
 
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
     from evaluation.visualization import ThesisVisualizer, LaTeXReportGenerator
 
-    visualizer = ThesisVisualizer(output_dir=str(FIGURES_DIR))
-
-    # Build the summary structure the visualizer expects
-    summary = _build_viz_summary(all_results)
+    visualizer = ThesisVisualizer(results_dir=str(RESULTS_DIR))
+    visualizer.output_dir = FIGURES_DIR
 
     try:
-        visualizer.create_performance_comparison_chart(summary)
+        visualizer.create_performance_comparison_chart()
         print("  Performance comparison chart: done")
     except Exception as e:
         print(f"  WARNING performance chart: {e}")
 
     try:
-        visualizer.create_resource_comparison_chart(summary)
+        visualizer.create_resource_comparison_chart()
         print("  Resource comparison chart: done")
     except Exception as e:
         print(f"  WARNING resource chart: {e}")
 
     try:
-        visualizer.create_efficiency_accuracy_tradeoff(summary)
+        visualizer.create_efficiency_accuracy_tradeoff()
         print("  Efficiency-accuracy scatter: done")
     except Exception as e:
         print(f"  WARNING efficiency scatter: {e}")
 
     try:
-        visualizer.create_pareto_frontier(summary)
+        visualizer.create_pareto_frontier()
         print("  Pareto frontier plot: done")
     except Exception as e:
         print(f"  WARNING pareto plot: {e}")
 
     # LaTeX figure references
     try:
-        latex_gen = LaTeXReportGenerator(
-            figures_dir=str(FIGURES_DIR),
-            output_dir=str(PROJECT_ROOT / "evaluation"),
-        )
-        latex_gen.generate_thesis_tables(all_results)
+        latex_gen = LaTeXReportGenerator(results_dir=str(RESULTS_DIR))
+        latex_gen.output_dir = PROJECT_ROOT / "evaluation"
+        latex_gen.save_thesis_tables()
         print("  thesis_tables.tex: done")
-        latex_gen.generate_figure_inclusions()
+        latex_gen.save_figure_inclusions()
         print("  thesis_figures.tex: done")
     except Exception as e:
         print(f"  WARNING LaTeX generation: {e}")
@@ -536,6 +588,27 @@ def _build_viz_summary(all_results: Dict[str, Any]) -> Dict[str, Any]:
 # Phase 4: Statistical validation
 # ===========================================================================
 
+def _collect_classification_data(dataset) -> tuple:
+    """Stack images and labels from a Dataset or Subset (image, mask, label) tuples."""
+    import numpy as np
+    from torch.utils.data import Subset
+
+    if isinstance(dataset, Subset):
+        base = dataset.dataset
+        indices = dataset.indices
+    else:
+        base = dataset
+        indices = range(len(dataset))
+
+    images, labels = [], []
+    for idx in indices:
+        img, _mask, label = base[idx]
+        images.append(img.numpy())
+        labels.append(int(label))
+
+    return np.stack(images), np.array(labels)
+
+
 def run_statistical_tests(
     model_registry: Dict[str, nn.Module],
     test_loader: DataLoader,
@@ -555,32 +628,49 @@ def run_statistical_tests(
         from evaluation.statistical_tests import StatisticalValidator
 
         validator = StatisticalValidator(n_folds=5, n_bootstrap=500)
-
-        # Use the dataset underlying the test loader for CV
-        dataset = test_loader.dataset
+        X, y = _collect_classification_data(test_loader.dataset)
+        print(f"  Collected {len(y)} samples for cross-validation")
 
         for name, model in model_registry.items():
             print(f"\n  Cross-validating: {name}")
             try:
                 validator.validate_single_model(
                     model=model,
-                    dataset=dataset,
-                    model_name=name,
+                    X=X,
+                    y=y,
                     device=device,
+                    model_name=name,
                 )
             except Exception as e:
                 print(f"    WARNING: CV failed for {name} — {e}")
 
         # Pairwise significance tests between proposed model and baselines
-        if "Proposed (Full Pipeline)" in model_registry and len(model_registry) > 1:
-            proposed = "Proposed (Full Pipeline)"
-            others = [n for n in model_registry if n != proposed]
-            for other in others:
+        import numpy as np
+
+        proposed = "Proposed (Full Pipeline)"
+        if proposed in validator.results and len(validator.results) > 1:
+            proposed_folds = [
+                m["accuracy"]
+                for m in validator.results[proposed]["cross_validation"]["fold_metrics"]
+            ]
+            comparisons = {}
+            for other, other_results in validator.results.items():
+                if other == proposed or other == "comparisons":
+                    continue
                 try:
-                    validator.compare_models(proposed, other)
+                    other_folds = [
+                        m["accuracy"]
+                        for m in other_results["cross_validation"]["fold_metrics"]
+                    ]
+                    comparisons[f"{proposed} vs {other}"] = validator.compare_models(
+                        np.array(proposed_folds),
+                        np.array(other_folds),
+                    )
                     print(f"  Significance test: {proposed} vs {other} — done")
                 except Exception as e:
-                    print(f"  WARNING significance test failed: {e}")
+                    print(f"  WARNING significance test failed ({other}): {e}")
+            if comparisons:
+                validator.results["comparisons"] = comparisons
 
         validator.save_results(str(RESULTS_DIR / "statistical_tests.json"))
         print(f"\n  Statistical results saved.")
@@ -606,7 +696,7 @@ def update_thesis_results_md(all_results: Dict[str, Any]):
         print("  THESIS_EVALUATION_RESULTS.md not found — skipping.")
         return
 
-    with open(md_path) as f:
+    with open(md_path, encoding='utf-8') as f:
         content = f.read()
 
     summary = _build_viz_summary(all_results)
@@ -618,7 +708,7 @@ def update_thesis_results_md(all_results: Dict[str, Any]):
             "Proposed (Full Pipeline)": "Proposed (Full)",
             "Ablation: Encoder Only": "Encoder Only",
             "MobileViT-XXS": "MobileViT-XXS",
-            "MedNeXt-S + Mamba": "MedNeXt-S + Mamba",
+            "UNetR++": "UNetR++",
         }
         label = label_map.get(model_name, model_name)
 
@@ -635,7 +725,7 @@ def update_thesis_results_md(all_results: Dict[str, Any]):
             time_str = f"{entry['inference_time_ms']:.1f}ms"
             content = _replace_tbd_in_row(content, label, "InferenceTime", time_str)
 
-    with open(md_path, "w") as f:
+    with open(md_path, "w", encoding='utf-8') as f:
         f.write(content)
     print(f"  Updated: {md_path.name}")
 
@@ -676,6 +766,11 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Compute device: 'cuda', 'cpu', or 'mps'. Auto-detected if omitted.",
     )
+    parser.add_argument(
+        "--include-medsam2",
+        action="store_true",
+        help="Force include MedSAM2+nnU-Net adapter even without external checkpoints (may return dummy outputs).",
+    )
     return parser.parse_args()
 
 
@@ -700,8 +795,8 @@ def main():
     print(f"  Device:   {device}")
     print(f"  Dry-run:  {args.dry_run}")
     print(f"  Stats:    {'disabled' if args.skip_stats else 'enabled'}")
-    print(f"  Results → {RESULTS_DIR}")
-    print(f"  Figures → {FIGURES_DIR}")
+    print(f"  Results -> {RESULTS_DIR}")
+    print(f"  Figures -> {FIGURES_DIR}")
     print("=" * 70)
 
     start_total = time.time()
@@ -717,7 +812,7 @@ def main():
     # ------------------------------------------------------------------
     # Load all models
     # ------------------------------------------------------------------
-    model_registry = build_model_registry(dry_run=args.dry_run)
+    model_registry = build_model_registry(dry_run=args.dry_run, include_medsam2=args.include_medsam2)
 
     if not model_registry:
         print("\nERROR: No models could be loaded. Aborting.")

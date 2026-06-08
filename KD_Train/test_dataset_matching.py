@@ -175,8 +175,8 @@ def main():
     print("="*80)
     
     # Configuration
-    image_root = 'data/unannotated_processed'
-    mask_root = 'data/segmented'
+    image_root = 'unannotated'
+    mask_root = 'segmented'
     
     print(f"\nImage Root: {image_root}")
     print(f"Mask Root:  {mask_root}")

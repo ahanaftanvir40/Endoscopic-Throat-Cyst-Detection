@@ -239,8 +239,8 @@ def validate_epoch(model, dataloader, device, epoch, phase='Val'):
 def main():
     config = {
         # Data paths
-        'image_root': 'data/unannotated_processed',
-        'mask_root': 'data/segmented',
+        'image_root': 'unannotated',
+        'mask_root': 'segmented',
         'encoder_checkpoint': 'KD_Train/checkpoints_multitask/best_multitask_student.pth',
         
         # Model settings

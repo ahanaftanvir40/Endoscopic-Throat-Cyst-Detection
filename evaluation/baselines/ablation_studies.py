@@ -94,7 +94,7 @@ class AblationSimpleDecoder(nn.Module):
     def __init__(self, encoder_checkpoint: str, num_classes: int = 8, freeze_encoder: bool = True):
         super().__init__()
 
-        # Load encoder (same as Ablation 1)
+        # Load encoder — always use features_only to get spatial feature maps
         try:
             from KD_Train.multitask_index import MultiTaskStudent
             temp_model = MultiTaskStudent(num_classes=num_classes)
@@ -106,24 +106,29 @@ class AblationSimpleDecoder(nn.Module):
                 temp_model.load_state_dict(checkpoint)
 
             self.encoder = temp_model.encoder
+            self._encoder_type = 'multitask'
 
         except Exception as e:
             print(f"Warning: Could not load encoder from checkpoint: {e}")
-            from timm import create_model
-            self.encoder = create_model('tf_efficientnet_b0', pretrained=True, num_classes=0)
+            print("Using fallback EfficientNet-B0 encoder (features_only)")
+            import timm
+            self.encoder = timm.create_model(
+                'efficientnet_b0', pretrained=True, features_only=True
+            )
+            self._encoder_type = 'features_only'
 
         if freeze_encoder:
             for param in self.encoder.parameters():
                 param.requires_grad = False
 
+        # Determine encoder output channels
+        # features_only EfficientNet-B0 last stage: 320 channels at stride 32
+        # If encoder returns list, take last element (320 ch, 7×7 spatial for 224 input)
+        enc_out_ch = 320
+
         # Simple 3-layer decoder (no BiFPN, no U-Net, no attention)
         self.decoder = nn.Sequential(
-            nn.Conv2d(1280, 512, kernel_size=3, padding=1),
-            nn.BatchNorm2d(512),
-            nn.ReLU(inplace=True),
-            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
-
-            nn.Conv2d(512, 256, kernel_size=3, padding=1),
+            nn.Conv2d(enc_out_ch, 256, kernel_size=3, padding=1),
             nn.BatchNorm2d(256),
             nn.ReLU(inplace=True),
             nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
@@ -132,21 +137,25 @@ class AblationSimpleDecoder(nn.Module):
             nn.BatchNorm2d(128),
             nn.ReLU(inplace=True),
             nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
+
+            nn.Conv2d(128, 64, kernel_size=3, padding=1),
+            nn.BatchNorm2d(64),
+            nn.ReLU(inplace=True),
+            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
         )
 
         # Simple segmentation head
         self.segmentation_head = nn.Sequential(
-            nn.Conv2d(128, 64, kernel_size=3, padding=1),
+            nn.Conv2d(64, 32, kernel_size=3, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 1, kernel_size=1),
-            nn.Sigmoid()
+            nn.Conv2d(32, 1, kernel_size=1),
         )
 
         # Classification head
         self.classification_head = nn.Sequential(
             nn.AdaptiveAvgPool2d((1, 1)),
             nn.Flatten(),
-            nn.Linear(128, num_classes)
+            nn.Linear(64, num_classes)
         )
 
         self.model_name = "Encoder + Simple Decoder (Ablation 2)"
@@ -156,11 +165,21 @@ class AblationSimpleDecoder(nn.Module):
         """Forward pass with simple decoder."""
         features = self.encoder(x)
 
+        # Extract highest-level spatial features
+        if isinstance(features, (list, tuple)):
+            features = features[-1]  # last feature map: (B, 320, 7, 7)
+        elif features.dim() == 2:
+            # Pooled 1D features — reshape to spatial
+            features = features.unsqueeze(-1).unsqueeze(-1)
+
         # Decode
         decoded = self.decoder(features)
 
-        # Segmentation
+        # Segmentation — upsample to input resolution
         seg_output = self.segmentation_head(decoded)
+        seg_output = nn.functional.interpolate(
+            seg_output, size=x.shape[-2:], mode='bilinear', align_corners=False
+        )
 
         # Classification
         cls_output = self.classification_head(decoded)
@@ -190,12 +209,12 @@ class AblationNoMultiTask(nn.Module):
                 freeze_encoder=freeze_encoder
             )
 
-            # Extract encoder and decoder
+            # Extract encoder and decoder components
             self.encoder = full_model.encoder
-            self.decoder = full_model.decoder
+            self.bifpn_unet = full_model.decoder  # BiFPN_UNet_Hybrid
 
-            # Remove all heads except segmentation
-            self.segmentation_head = full_model.seg_head
+            # Extract segmentation head from the hybrid decoder
+            self.segmentation_head = self.bifpn_unet.seg_head
 
         except Exception as e:
             print(f"Warning: Could not load full pipeline: {e}")
@@ -206,14 +225,24 @@ class AblationNoMultiTask(nn.Module):
 
     def forward(self, x: torch.Tensor) -> dict:
         """Forward pass - segmentation only."""
-        # Encoder
+        # Encoder — returns 5 feature levels
         features = self.encoder(x)
+        decoder_features = features[1:]  # [P2, P3, P4, P5]
 
-        # Decoder
-        decoded_features = self.decoder(features)
+        # BiFPN fusion
+        bifpn_feats = self.bifpn_unet.bifpn(decoder_features)
+
+        # U-Net decoder with attention-gated skips
+        dec_feat = self.bifpn_unet.decoder(bifpn_feats, decoder_features)
 
         # Segmentation only
-        seg_output = self.segmentation_head(decoded_features)
+        seg_output = self.segmentation_head(dec_feat)
+
+        # Upsample to input resolution
+        H, W = x.shape[2:]
+        seg_output = nn.functional.interpolate(
+            seg_output, size=(H, W), mode='bilinear', align_corners=False
+        )
 
         return {
             'segmentation': seg_output
@@ -232,8 +261,9 @@ class AblationNoKnowledgeDistillation(nn.Module):
         super().__init__()
 
         # Use pretrained EfficientNet-B0 from ImageNet (not distilled)
-        from timm import create_model
-        self.encoder = create_model('tf_efficientnet_b0', pretrained=True, num_classes=0)
+        # Must use features_only=True to match FullMultiTaskModel's encoder format
+        import timm
+        self.encoder = timm.create_model('efficientnet_b0', pretrained=True, features_only=True)
 
         if freeze_encoder:
             for param in self.encoder.parameters():
@@ -249,11 +279,8 @@ class AblationNoKnowledgeDistillation(nn.Module):
                     num_classes=num_classes,
                     freeze_encoder=False  # We'll replace encoder
                 )
-                self.decoder = temp_model.decoder
-                self.seg_head = temp_model.seg_head
-                self.cls_head = temp_model.cls_head
-                self.uncert_head = temp_model.uncert_head
-                self.rationale_head = temp_model.rationale_head
+                # decoder is BiFPN_UNet_Hybrid which contains task heads
+                self.bifpn_unet = temp_model.decoder
             else:
                 raise FileNotFoundError("No checkpoint found")
 
@@ -267,23 +294,32 @@ class AblationNoKnowledgeDistillation(nn.Module):
     def forward(self, x: torch.Tensor) -> dict:
         """Forward pass with ImageNet-pretrained encoder."""
         # Encoder (ImageNet pretrained, not distilled)
+        # timm features_only encoder returns list of feature maps
         features = self.encoder(x)
 
-        # Decoder
-        decoded_features = self.decoder(features)
+        # Use last 4 levels for decoder (same as FullMultiTaskModel)
+        if isinstance(features, (list, tuple)):
+            decoder_features = features[1:]  # [P2, P3, P4, P5]
+        else:
+            # Fallback: if encoder returns single tensor, reshape
+            decoder_features = [features]
 
-        # All task heads
-        seg_output = self.seg_head(decoded_features)
-        cls_output = self.cls_head(decoded_features)
-        uncert_output = self.uncert_head(decoded_features)
-        rationale_output = self.rationale_head(decoded_features)
+        # Full hybrid decoder (BiFPN + UNet + all heads)
+        outputs = self.bifpn_unet(decoder_features)
 
-        return {
-            'classification': cls_output,
-            'segmentation': seg_output,
-            'uncertainty': uncert_output,
-            'rationale': rationale_output
-        }
+        # Upsample spatial outputs to input resolution
+        H, W = x.shape[2:]
+        outputs['segmentation'] = nn.functional.interpolate(
+            outputs['segmentation'], size=(H, W), mode='bilinear', align_corners=False
+        )
+        outputs['uncertainty'] = nn.functional.interpolate(
+            outputs['uncertainty'], size=(H, W), mode='bilinear', align_corners=False
+        )
+        outputs['rationale'] = nn.functional.interpolate(
+            outputs['rationale'], size=(H, W), mode='bilinear', align_corners=False
+        )
+
+        return outputs
 
 
 # ============================================

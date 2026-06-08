@@ -1,0 +1,62 @@
+% Thesis Evaluation Tables
+% Generated automatically - DO NOT EDIT MANUALLY
+
+\begin{comment}
+  Include this file in your thesis with:
+  \input{evaluation/thesis_tables.tex}
+\end{comment}
+
+% Table 1: Resource Comparison
+\begin{table}[htbp]
+\centering
+\caption{Computational Resource Comparison}
+\label{tab:resource_comparison}
+\begin{tabular}{lccccc}
+\toprule
+Model & Params (M) & Size (MB) & GPU Mem (GB) & Time (ms) & FPS \\
+\midrule
+Proposed (Full Pipeline) & 4.10 & 15.8 & 0.1 & 19.52 & 45.3 \\
+Ablation: Encoder Only & 4.02 & 15.5 & 0.1 & 16.62 & 67.8 \\
+Ablation: Simple Decoder & 4.72 & 18.2 & 0.0 & 13.16 & 71.2 \\
+Ablation: No Multi-Task & 4.10 & 15.8 & 0.1 & 19.27 & 46.2 \\
+Ablation: No Knowledge Distil & 4.10 & 15.8 & 0.1 & 18.07 & 45.3 \\
+MobileViT-XXS & 4.66 & 17.8 & 0.1 & 13.67 & 61.2 \\
+UNetR++ & 10.70 & 40.8 & 0.4 & 46.09 & 22.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% Table 2: Performance Comparison
+\begin{table}[htbp]
+\centering
+\caption{Performance Metrics Comparison}
+\label{tab:performance_comparison}
+\begin{tabular}{lcccccc}
+\toprule
+Model & Accuracy & Precision & Recall & F1 & Dice & IoU \\
+\midrule
+Proposed (Full Pipeline) & 0.9254 & 0.9107 & 0.9254 & 0.9157 & 0.4286 & 0.2727 \\
+Ablation: Encoder Only & 0.0806 & 0.0795 & 0.0806 & 0.0530 & N/A & N/A \\
+Ablation: Simple Decoder & 0.4476 & 0.2711 & 0.4476 & 0.3376 & 0.0000 & 0.0000 \\
+Ablation: No Multi-Task & 0.0000 & 0.0000 & 0.0000 & 0.0000 & 0.0000 & 0.0000 \\
+Ablation: No Knowledge Distil & 0.5282 & 0.2790 & 0.5282 & 0.3652 & 0.0000 & 0.0000 \\
+MobileViT-XXS & 0.0968 & 0.0094 & 0.0968 & 0.0171 & N/A & N/A \\
+UNetR++ & 0.6835 & 0.5999 & 0.6835 & 0.6243 & 0.2598 & 0.1493 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% Table 3: Statistical Summary
+\begin{table}[htbp]
+\centering
+\caption{Statistical Summary Across Models}
+\label{tab:statistical_summary}
+\begin{tabular}{lcc}
+\toprule
+Metric & Mean & Std Dev \\
+\midrule
+Accuracy & 0.4603 & 0.3020 \\
+Dice Score & 0.1377 & 0.1769 \\
+\bottomrule
+\end{tabular}
+\end{table}

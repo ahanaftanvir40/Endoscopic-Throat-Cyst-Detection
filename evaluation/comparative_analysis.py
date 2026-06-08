@@ -43,7 +43,7 @@ class ComparativeAnalysis:
         results_file = self.results_dir / 'complete_results.json'
 
         if results_file.exists():
-            with open(results_file, 'r') as f:
+            with open(results_file, 'r', encoding='utf-8') as f:
                 return json.load(f)
         else:
             print(f"Warning: No results file found at {results_file}")
@@ -508,13 +508,13 @@ class ComparativeAnalysis:
         filepath = Path(output_dir) / filename
 
         if filename.endswith('.md'):
-            with open(filepath, 'w') as f:
+            with open(filepath, 'w', encoding='utf-8') as f:
                 f.write(table)
         elif filename.endswith('.tex'):
-            with open(filepath, 'w') as f:
+            with open(filepath, 'w', encoding='utf-8') as f:
                 f.write(table)
         elif filename.endswith('.csv'):
-            with open(filepath, 'w') as f:
+            with open(filepath, 'w', encoding='utf-8') as f:
                 f.write(table)
 
     def generate_summary_report(self, output_dir: str = 'evaluation/results') -> str:
@@ -591,7 +591,7 @@ class ComparativeAnalysis:
 
         # Save report
         report_path = Path(output_dir) / 'SUMMARY_REPORT.md'
-        with open(report_path, 'w') as f:
+        with open(report_path, 'w', encoding='utf-8') as f:
             f.write(report)
 
         print(f"✓ Summary report saved to {report_path}")
@@ -640,7 +640,7 @@ if __name__ == "__main__":
 
     # Save dummy results
     os.makedirs('evaluation/results', exist_ok=True)
-    with open('evaluation/results/complete_results.json', 'w') as f:
+    with open('evaluation/results/complete_results.json', 'w', encoding='utf-8') as f:
         json.dump(dummy_results, f)
 
     # Run analysis

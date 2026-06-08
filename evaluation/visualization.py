@@ -260,7 +260,8 @@ class ThesisVisualizer:
 
         # Plot 2: Parameters vs F1
         for point in data_points:
-            f1_score = performance.get('classification', {}).get('f1', point['accuracy'])
+            model_perf = self.results[point['model']].get('performance', {})
+            f1_score = model_perf.get('classification', {}).get('f1', point['accuracy'])
             axes[1].scatter(
                 point['parameters'],
                 f1_score,
