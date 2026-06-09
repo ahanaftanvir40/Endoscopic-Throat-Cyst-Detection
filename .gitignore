@@ -1,3 +1,31 @@
+# Data directories
 data/
-segmented
-unannotated
+segmented/
+unannotated/
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+.venv*
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDEs and editors
+.vscode/
+
+# Model checkpoints and training artifacts
+full_pipeline_checkpoints/
+KD_Train/checkpoints_multitask/
+*/checkpoints/
+*.pth
+*.pt
+
+# Results and logs
+results/
+test_results.json
+training_history.json
+*.log
