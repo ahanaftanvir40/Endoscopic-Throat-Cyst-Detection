@@ -1,8 +1,10 @@
 model,efficiency_score,performance_score,resource_cost,params_score,memory_score,time_score
-Proposed (Full Pipeline),0.5560,0.7735,1.3911,0.2438,19.0191,51.2390
-Ablation: No Knowledge Distil,0.2307,0.3208,1.3907,0.2438,18.9881,55.3385
-Ablation: Simple Decoder,0.1760,0.2803,1.5923,0.2118,23.7477,75.9930
-UNetR++,0.1445,0.5386,3.7280,0.0935,2.2755,21.6954
-Ablation: Encoder Only,0.0354,0.0482,1.3625,0.2489,18.8119,60.1538
-MobileViT-XXS,0.0277,0.0438,1.5796,0.2148,14.3530,73.1298
-Ablation: No Multi-Task,0.0000,0.0000,1.3913,0.2438,18.7601,51.9026
+Proposed (Full Pipeline),0.5553,0.7735,1.3928,0.2438,19.0191,40.7043
+UNetR++,0.1445,0.5386,3.7275,0.0935,2.2755,22.3205
+Ablation: Encoder Only,0.1417,0.1929,1.3613,0.2489,18.8119,77.9112
+Ablation: Simple Decoder,0.0276,0.0439,1.5932,0.2118,23.7477,62.9052
+Swinunet (SOTA baseline),0.0171,0.0201,1.1738,0.2893,21.1971,55.6641
+Ablation: No Knowledge Distil,0.0149,0.0207,1.3927,0.2438,18.9881,41.0730
+MobileViT-XXS,0.0137,0.0216,1.5807,0.2148,14.3530,59.1009
+Transunet (SOTA baseline),0.0028,0.0135,4.8485,0.0707,2.6868,29.3856
+Ablation: No Multi-Task,0.0000,0.0000,1.3926,0.2438,18.7601,43.0660

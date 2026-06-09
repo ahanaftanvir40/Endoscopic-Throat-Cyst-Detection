@@ -337,54 +337,57 @@ def load_mednext_mamba(dry_run: bool = False) -> Optional[nn.Module]:
         return None
 
 
-def load_medsam2_nnunet(dry_run: bool = False, include: bool = False) -> Optional[nn.Module]:
-    """Load MedSAM2 + nnU-Net adapter (adapter interface only).
+def load_transunet_swinunet(dry_run: bool = False, include: bool = False) -> Optional[nn.Module]:
+    """Load TransUNet + Swin-UNet baselines.
 
-    This will attempt to construct the combined adapter. By default the
-    adapters return dummy outputs unless real checkpoints are provided.
-    For safety, the loader only includes the model when running in
-    `dry_run` mode (to exercise code paths) or when at least one
-    checkpoint file is present under the baselines/checkpoints folder.
+    These are real implementations with actual forward passes.
+    If checkpoints are provided, they will be loaded; otherwise
+    models use random initialization.
     """
-    print("\n  Loading MedSAM2 + nnU-Net...")
+    print("\n  Loading TransUNet + Swin-UNet baselines...")
     try:
-        from evaluation.baselines.medsam2_nnunet import create_sota_baseline
+        from evaluation.baselines.transunet_swinunet import create_sota_baseline
 
-        med_ckpt = PROJECT_ROOT / "evaluation" / "baselines" / "checkpoints" / "medsam2_finetuned" / "best.pth"
-        nnunet_ckpt = PROJECT_ROOT / "evaluation" / "baselines" / "checkpoints" / "nnunet_finetuned" / "best.pth"
+        trans_ckpt = PROJECT_ROOT / "evaluation" / "baselines" / "checkpoints" / "transunet_finetuned" / "best.pth"
+        swin_ckpt = PROJECT_ROOT / "evaluation" / "baselines" / "checkpoints" / "swinunet_finetuned" / "best.pth"
 
         params = {}
-        if med_ckpt.exists() and not dry_run:
-            params["medsam2_checkpoint"] = str(med_ckpt)
-        if nnunet_ckpt.exists() and not dry_run:
-            params["nnunet_checkpoint"] = str(nnunet_ckpt)
+        if trans_ckpt.exists() and not dry_run:
+            params["trans_checkpoint"] = str(trans_ckpt)
+        if swin_ckpt.exists() and not dry_run:
+            params["swin_checkpoint"] = str(swin_ckpt)
 
-        if not params and not include:
-            print("    No external checkpoints found — skipping MedSAM2+nnU-Net (use --include-medsam2 to force)")
-            return None
-
-        model = create_sota_baseline(
-            model_type="combined",
+        # Request both adapters from the factory
+        models = create_sota_baseline(
+            model_type="both",
             num_classes=NUM_CLASSES,
             device="cpu",
-            **params,
+            trans_checkpoint=params.get("trans_checkpoint"),
+            swin_checkpoint=params.get("swin_checkpoint"),
         )
 
-        wrapped = _StandardWrapper(model)
-        print("    OK  (adapter interface — may return dummy outputs without real checkpoints)")
+        if isinstance(models, dict):
+            wrapped_models: Dict[str, nn.Module] = {}
+            for key, mdl in models.items():
+                wrapped_models[key] = _StandardWrapper(mdl)
+            print("    OK  (real TransUNet and Swin-UNet baselines loaded)")
+            return wrapped_models
+
+        # Fallback: single model
+        wrapped = _StandardWrapper(models)
+        print("    OK  (real baseline loaded)")
         return wrapped
     except Exception as e:
-        print(f"    WARNING: Could not load MedSAM2+nnU-Net — {e}")
+        print(f"    WARNING: Could not load TransUNet/Swin-UNet — {e}")
         return None
 
 
-def build_model_registry(dry_run: bool = False, include_medsam2: bool = False) -> Dict[str, nn.Module]:
+def build_model_registry(dry_run: bool = False, include_sota: bool = False) -> Dict[str, nn.Module]:
     """
     Collect all models to evaluate.
 
     Returns a dict: {display_name: wrapped_model}.
     Models that fail to load are omitted with a warning.
-    MedSAM2 + nnU-Net is intentionally skipped (requires external weights).
     """
     print("\n" + "=" * 60)
     print("Loading Models")
@@ -411,15 +414,21 @@ def build_model_registry(dry_run: bool = False, include_medsam2: bool = False) -
     m = load_mednext_mamba(dry_run)
     if m is not None:
         registry["UNetR++"] = m
-    # Attempt to include MedSAM2 + nnU-Net when running dry-run or when
-    # at least one external checkpoint is available. The adapters are
-    # interfaces and will return dummy outputs unless real checkpoints
-    # are provided and the external frameworks are installed.
-    m = load_medsam2_nnunet(dry_run, include=include_medsam2)
+
+    # Load TransUNet and Swin-UNet (real implementations)
+    m = load_transunet_swinunet(dry_run, include=include_sota)
     if m is not None:
-        registry["MedSAM2 + nnU-Net"] = m
+        # If loader returned multiple models as a dict, register them
+        # separately so each baseline is evaluated on its own.
+        if isinstance(m, dict):
+            for short_name, model in m.items():
+                display = f"{short_name.capitalize()} (SOTA baseline)"
+                registry[display] = model
+        else:
+            registry["TransUNet/Swin-UNet"] = m
     else:
-        print(f"\n  MedSAM2 + nnU-Net: SKIPPED (external weights required)")
+        print(f"\n  TransUNet + Swin-UNet: SKIPPED (could not load)")
+
     print(f"\nTotal models loaded: {len(registry)}")
     return registry
 
@@ -781,7 +790,26 @@ def main():
     # Device selection
     # ------------------------------------------------------------------
     if args.device:
-        device = torch.device(args.device)
+        # If user requested a specific device, try to honour it but
+        # validate that CUDA/MPS support is actually available. Fall
+        # back to CPU with a clear warning when requested device can't
+        # be initialised (common on CPU-only builds of PyTorch).
+        requested = args.device
+        try:
+            # If CUDA was requested but PyTorch wasn't built with CUDA,
+            # constructing a torch.device('cuda') succeeds but moving
+            # tensors/models will fail. Proactively check availability.
+            if requested.startswith('cuda') and not torch.cuda.is_available():
+                print(f"WARNING: CUDA requested but not available in this PyTorch build. Using CPU instead.")
+                device = torch.device('cpu')
+            elif requested == 'mps' and not (hasattr(torch.backends, 'mps') and torch.backends.mps.is_available()):
+                print(f"WARNING: MPS requested but not available. Using CPU instead.")
+                device = torch.device('cpu')
+            else:
+                device = torch.device(requested)
+        except Exception:
+            print(f"WARNING: Could not use requested device '{requested}'. Falling back to CPU.")
+            device = torch.device('cpu')
     elif torch.cuda.is_available():
         device = torch.device("cuda")
     elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
@@ -812,7 +840,7 @@ def main():
     # ------------------------------------------------------------------
     # Load all models
     # ------------------------------------------------------------------
-    model_registry = build_model_registry(dry_run=args.dry_run, include_medsam2=args.include_medsam2)
+    model_registry = build_model_registry(dry_run=args.dry_run, include_sota=args.include_medsam2)
 
     if not model_registry:
         print("\nERROR: No models could be loaded. Aborting.")

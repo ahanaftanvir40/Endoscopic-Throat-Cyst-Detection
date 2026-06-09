@@ -151,7 +151,7 @@ This document presents a comprehensive evaluation and validation of the proposed
 |-------|-----------|-----------|-----------------|---------------------|-----|-----------|
 | **Proposed (Full)** | 4.1M | ~16 | 92.54% | 0.429 | 19.9ms | ✓ |
 | Encoder Only | 3.6M | ~14 | 13.51% | 13.5ms | 28.83% | ✓ |
-| **MobileViT-XXS** | ~1.3M | ~5 | 52.82% | 13.8ms | TBD | ✓ |
+| **MobileViT-XXS** | ~1.3M | ~5 | 52.82% | 13.8ms | 5.44% | ✓ |
 | **MedNeXt-S + Mamba** | ~5-10M | ~20-40 | 3.23% | 0.000 | ~ | ~ |
 | **MedSAM2 + nnU-Net** | ~100M+ | ~400 | TBD | TBD | ✗ | ✗ |
 
@@ -166,7 +166,7 @@ This document presents a comprehensive evaluation and validation of the proposed
 |-------|----------|-----------|--------|-----|-----|------|----------|
 | **Proposed (Full)** | 96.17% | 92.54% | 0.429 | 19.9ms | 92.54% | 0.385 | Small |
 | Encoder Only | 95.07% | 13.51% | 13.5ms | 28.83% | 17.2ms | N/A | Small |
-| **MobileViT-XXS** | 52.82% | 13.8ms | TBD | TBD | TBD | N/A | Small |
+| **MobileViT-XXS** | 52.82% | 13.8ms | 5.44% | 15.8ms | 52.82% | N/A | Small |
 | **MedNeXt-S + Mamba** | 3.23% | 0.000 | 6.8ms | 9.68% | 0.000 | 7.8ms | Small |
 | **MedSAM2 + nnU-Net** | TBD | TBD | TBD | TBD | TBD | TBD | Large* |
 

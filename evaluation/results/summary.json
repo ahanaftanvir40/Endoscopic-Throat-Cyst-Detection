@@ -3,8 +3,8 @@
     "resources": {
       "parameters": "4,101,234",
       "model_size_mb": "15.81",
-      "inference_time_ms": "19.52",
-      "fps": "45.28",
+      "inference_time_ms": "24.57",
+      "fps": "41.42",
       "gpu_memory_mb": "52.58"
     },
     "performance": {
@@ -14,43 +14,43 @@
       },
       "segmentation": {
         "dice": "0.4286",
-        "iou": "0.2727"
+        "iou": "0.2728"
       }
     },
     "efficiency": {
-      "score": "0.5560"
+      "score": "0.5553"
     }
   },
   "Ablation: Encoder Only": {
     "resources": {
       "parameters": "4,017,796",
       "model_size_mb": "15.49",
-      "inference_time_ms": "16.62",
-      "fps": "67.82",
+      "inference_time_ms": "12.84",
+      "fps": "64.05",
       "gpu_memory_mb": "53.16"
     },
     "performance": {
       "classification": {
-        "accuracy": "0.0806",
-        "f1": "0.0530"
+        "accuracy": "0.2661",
+        "f1": "0.2880"
       }
     },
     "efficiency": {
-      "score": "0.0354"
+      "score": "0.1417"
     }
   },
   "Ablation: Simple Decoder": {
     "resources": {
       "parameters": "4,721,669",
       "model_size_mb": "18.17",
-      "inference_time_ms": "13.16",
-      "fps": "71.24",
+      "inference_time_ms": "15.90",
+      "fps": "71.28",
       "gpu_memory_mb": "42.11"
     },
     "performance": {
       "classification": {
-        "accuracy": "0.4476",
-        "f1": "0.3376"
+        "accuracy": "0.0968",
+        "f1": "0.0174"
       },
       "segmentation": {
         "dice": "0.0000",
@@ -58,15 +58,15 @@
       }
     },
     "efficiency": {
-      "score": "0.1760"
+      "score": "0.0276"
     }
   },
   "Ablation: No Multi-Task": {
     "resources": {
       "parameters": "4,101,234",
       "model_size_mb": "15.81",
-      "inference_time_ms": "19.27",
-      "fps": "46.15",
+      "inference_time_ms": "23.22",
+      "fps": "38.59",
       "gpu_memory_mb": "53.30"
     },
     "performance": {
@@ -83,14 +83,14 @@
     "resources": {
       "parameters": "4,101,234",
       "model_size_mb": "15.81",
-      "inference_time_ms": "18.07",
-      "fps": "45.29",
+      "inference_time_ms": "24.35",
+      "fps": "44.92",
       "gpu_memory_mb": "52.66"
     },
     "performance": {
       "classification": {
-        "accuracy": "0.5282",
-        "f1": "0.3652"
+        "accuracy": "0.0484",
+        "f1": "0.0045"
       },
       "segmentation": {
         "dice": "0.0000",
@@ -98,33 +98,33 @@
       }
     },
     "efficiency": {
-      "score": "0.2307"
+      "score": "0.0149"
     }
   },
   "MobileViT-XXS": {
     "resources": {
       "parameters": "4,655,601",
       "model_size_mb": "17.82",
-      "inference_time_ms": "13.67",
-      "fps": "61.22",
+      "inference_time_ms": "16.92",
+      "fps": "54.70",
       "gpu_memory_mb": "69.67"
     },
     "performance": {
       "classification": {
-        "accuracy": "0.0968",
-        "f1": "0.0171"
+        "accuracy": "0.0484",
+        "f1": "0.0075"
       }
     },
     "efficiency": {
-      "score": "0.0277"
+      "score": "0.0137"
     }
   },
   "UNetR++": {
     "resources": {
       "parameters": "10,698,313",
       "model_size_mb": "40.85",
-      "inference_time_ms": "46.09",
-      "fps": "22.11",
+      "inference_time_ms": "44.80",
+      "fps": "21.44",
       "gpu_memory_mb": "439.46"
     },
     "performance": {
@@ -139,6 +139,50 @@
     },
     "efficiency": {
       "score": "0.1445"
+    }
+  },
+  "Transunet (SOTA baseline)": {
+    "resources": {
+      "parameters": "14,139,209",
+      "model_size_mb": "53.96",
+      "inference_time_ms": "34.03",
+      "fps": "27.77",
+      "gpu_memory_mb": "372.19"
+    },
+    "performance": {
+      "classification": {
+        "accuracy": "0.0323",
+        "f1": "0.0020"
+      },
+      "segmentation": {
+        "dice": "0.0000",
+        "iou": "0.0000"
+      }
+    },
+    "efficiency": {
+      "score": "0.0028"
+    }
+  },
+  "Swinunet (SOTA baseline)": {
+    "resources": {
+      "parameters": "3,456,369",
+      "model_size_mb": "13.43",
+      "inference_time_ms": "17.96",
+      "fps": "43.93",
+      "gpu_memory_mb": "47.18"
+    },
+    "performance": {
+      "classification": {
+        "accuracy": "0.0464",
+        "f1": "0.0042"
+      },
+      "segmentation": {
+        "dice": "0.0010",
+        "iou": "0.0005"
+      }
+    },
+    "efficiency": {
+      "score": "0.0171"
     }
   }
 }

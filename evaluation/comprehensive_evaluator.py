@@ -681,7 +681,20 @@ class ComprehensiveEvaluator:
         if device is None:
             device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-        model = model.to(device)
+        # Attempt to move model to requested device. If PyTorch wasn't
+        # built with CUDA support constructing or initializing CUDA will
+        # raise an AssertionError (lazy init). Catch that and fall back
+        # to CPU so evaluation can proceed on machines without CUDA.
+        try:
+            model = model.to(device)
+        except AssertionError as e:
+            # Common message when torch isn't compiled with CUDA
+            if 'Torch not compiled with CUDA enabled' in str(e) or 'CUDA' in str(e):
+                print(f"  WARNING: requested device {device} unavailable: {e}. Falling back to CPU.")
+                device = torch.device('cpu')
+                model = model.to(device)
+            else:
+                raise
 
         # 1. Resource profiling
         print("\n[1/3] Profiling Resources...")
