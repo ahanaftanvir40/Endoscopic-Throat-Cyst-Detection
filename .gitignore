@@ -20,9 +20,16 @@ __pycache__/
 # Model checkpoints and training artifacts
 full_pipeline_checkpoints/
 KD_Train/checkpoints_multitask/
+evaluation/baselines/checkpoints/
 */checkpoints/
 *.pth
 *.pt
+
+# Installers and large binaries
+*.exe
+*.dmg
+*.pkg
+Miniconda*
 
 # Results and logs
 results/
