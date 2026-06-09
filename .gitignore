@@ -29,3 +29,4 @@ results/
 test_results.json
 training_history.json
 *.log
+
